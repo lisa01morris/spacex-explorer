@@ -1,0 +1,6 @@
+{
+  "name": "SpaceX Explorer",
+  "description": "SpaceX mission tracking, explorer, and admin dashboard application.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
