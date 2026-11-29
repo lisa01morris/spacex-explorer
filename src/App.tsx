@@ -419,7 +419,7 @@ export default function App() {
 
       {/* Header bar Navigation */}
       <header className="border-b border-slate-900 bg-slate-950/80 backdrop-blur-md sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex items-center justify-between">
           
           {/* Logo brand */}
           <div className="flex items-center gap-3 select-none cursor-pointer" onClick={() => setActiveTab('home')}>
@@ -572,7 +572,7 @@ export default function App() {
       </AnimatePresence>
 
       {/* Main Content Sections */}
-      <main className="flex-1 max-w-7xl mx-auto px-6 py-8 w-full z-10 flex flex-col gap-10">
+      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 py-8 w-full z-10 flex flex-col gap-10">
         
         {/* User profile / admin split console if logged in and active */}
         {currentUser && showUserDashboard ? (
@@ -869,42 +869,53 @@ export default function App() {
                 className="flex flex-col gap-16"
               >
                 {/* Immersive cinematic hero panel */}
-                <div className="relative rounded-3xl overflow-hidden border border-slate-900/80 aspect-[16/9] md:aspect-[21/9] min-h-[350px] flex items-center justify-center">
+                <div className="relative rounded-3xl overflow-hidden border border-slate-900/80 aspect-[4/3] sm:aspect-[16/9] md:aspect-[21/9] min-h-[420px] sm:min-h-[380px] flex items-center justify-center p-4 sm:p-8">
                   
                   {/* Space Canvas rotating orbit backdrop */}
-                  <div className="absolute inset-0 z-0">
+                  <div className="absolute inset-0 z-0 overflow-hidden">
                     <SpaceCanvas mode="earth" />
                   </div>
 
                   {/* High contrast overlay content */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/30 to-transparent z-10"></div>
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/50 to-transparent z-10"></div>
                   
-                  <div className="relative z-20 text-center px-6 max-w-2xl flex flex-col items-center select-none">
-                    <span className="text-[9px] bg-orange-500/10 text-orange-400 px-3 py-1 rounded-full font-mono border border-orange-500/20 uppercase tracking-widest font-extrabold mb-4 animate-pulse">
+                  {/* Subtle Starship mission visualization in lower/side empty area (Desktop) */}
+                  <div className="hidden lg:block absolute bottom-6 right-6 w-64 h-36 rounded-2xl overflow-hidden border border-slate-800/80 bg-slate-950/80 shadow-2xl z-20 pointer-events-none">
+                    <div className="absolute inset-0 opacity-80">
+                      <SpaceCanvas mode="starship" />
+                    </div>
+                    <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-slate-950/90 border border-slate-800 text-[8px] font-mono text-orange-400 font-bold uppercase">
+                      Starship Flight Test 6 • Telemetry Active
+                    </div>
+                  </div>
+
+                  {/* Main Centered Hero Content */}
+                  <div className="relative z-20 text-center px-4 sm:px-6 max-w-2xl flex flex-col items-center select-none w-full my-auto">
+                    <span className="text-[8px] sm:text-[9px] bg-orange-500/10 text-orange-400 px-3 py-1 rounded-full font-mono border border-orange-500/20 uppercase tracking-widest font-extrabold mb-3 sm:mb-4 animate-pulse">
                       Global Mission Countdown Active
                     </span>
-                    <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight text-white leading-tight">
+                    <h1 className="text-2xl sm:text-3xl md:text-5xl font-extrabold tracking-tight text-white leading-tight px-2">
                       MAKING HUMANITY <br />
                       <span className="bg-gradient-to-r from-orange-400 via-red-500 to-amber-500 bg-clip-text text-transparent">
                         MULTIPLANETARY
                       </span>
                     </h1>
-                    <p className="text-xs md:text-sm text-slate-300 mt-4 leading-relaxed max-w-md">
+                    <p className="text-xs sm:text-sm text-slate-300 mt-3 sm:mt-4 leading-relaxed max-w-md px-2">
                       Join the space flight commanders of tomorrow. Explore dynamic booster configurations, live telemetry maps, and indirect private company investment metrics.
                     </p>
 
                     {/* Quick call to actions */}
-                    <div className="flex gap-3 mt-8">
+                    <div className="flex flex-col sm:flex-row gap-3 mt-6 sm:mt-8 w-full max-w-xs sm:max-w-none justify-center px-4 sm:px-0">
                       <button
                         onClick={() => setActiveTab('technology')}
-                        className="px-5 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-extrabold shadow-lg shadow-orange-500/20 transition-all flex items-center gap-1"
+                        className="w-full sm:w-auto px-5 py-2.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl text-xs font-extrabold shadow-lg shadow-orange-500/20 transition-all flex items-center justify-center gap-1"
                       >
                         <span>Interactive Configurator</span>
                         <ChevronRight className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => setActiveTab('missions')}
-                        className="px-5 py-2.5 bg-slate-950/60 hover:bg-slate-900 text-slate-300 rounded-xl text-xs font-semibold border border-slate-800 transition-all"
+                        className="w-full sm:w-auto px-5 py-2.5 bg-slate-950/60 hover:bg-slate-900 text-slate-300 rounded-xl text-xs font-semibold border border-slate-800 transition-all flex items-center justify-center"
                       >
                         Telemetry Map Tracker
                       </button>
@@ -923,30 +934,30 @@ export default function App() {
                   </div>
 
                   {/* Timer grid digits */}
-                  <div className="md:col-span-8 flex justify-center sm:justify-start gap-4">
+                  <div className="md:col-span-8 grid grid-cols-4 gap-2 sm:gap-4 justify-center">
                     <div className="flex flex-col items-center">
-                      <div className="w-16 h-16 rounded-2xl bg-slate-950 border border-slate-850 flex items-center justify-center font-mono text-3xl font-black text-white">
+                      <div className="w-full sm:w-16 h-14 sm:h-16 rounded-2xl bg-slate-950 border border-slate-850 flex items-center justify-center font-mono text-xl sm:text-3xl font-black text-white">
                         {countdownText.days}
                       </div>
-                      <span className="text-[10px] text-slate-500 font-mono mt-1 font-bold uppercase">DAYS</span>
+                      <span className="text-[9px] sm:text-[10px] text-slate-500 font-mono mt-1 font-bold uppercase">DAYS</span>
                     </div>
                     <div className="flex flex-col items-center">
-                      <div className="w-16 h-16 rounded-2xl bg-slate-950 border border-slate-850 flex items-center justify-center font-mono text-3xl font-black text-white">
+                      <div className="w-full sm:w-16 h-14 sm:h-16 rounded-2xl bg-slate-950 border border-slate-850 flex items-center justify-center font-mono text-xl sm:text-3xl font-black text-white">
                         {countdownText.hours}
                       </div>
-                      <span className="text-[10px] text-slate-500 font-mono mt-1 font-bold uppercase">HOURS</span>
+                      <span className="text-[9px] sm:text-[10px] text-slate-500 font-mono mt-1 font-bold uppercase">HOURS</span>
                     </div>
                     <div className="flex flex-col items-center">
-                      <div className="w-16 h-16 rounded-2xl bg-slate-950 border border-slate-850 flex items-center justify-center font-mono text-3xl font-black text-white">
+                      <div className="w-full sm:w-16 h-14 sm:h-16 rounded-2xl bg-slate-950 border border-slate-850 flex items-center justify-center font-mono text-xl sm:text-3xl font-black text-white">
                         {countdownText.minutes}
                       </div>
-                      <span className="text-[10px] text-slate-500 font-mono mt-1 font-bold uppercase">MINUTES</span>
+                      <span className="text-[9px] sm:text-[10px] text-slate-500 font-mono mt-1 font-bold uppercase">MINUTES</span>
                     </div>
                     <div className="flex flex-col items-center">
-                      <div className="w-16 h-16 rounded-2xl bg-slate-950 border border-slate-850 flex items-center justify-center font-mono text-3xl font-black text-orange-400 animate-pulse">
+                      <div className="w-full sm:w-16 h-14 sm:h-16 rounded-2xl bg-slate-950 border border-slate-850 flex items-center justify-center font-mono text-xl sm:text-3xl font-black text-orange-400 animate-pulse">
                         {countdownText.seconds}
                       </div>
-                      <span className="text-[10px] text-slate-500 font-mono mt-1 font-bold uppercase">SECONDS</span>
+                      <span className="text-[9px] sm:text-[10px] text-slate-500 font-mono mt-1 font-bold uppercase">SECONDS</span>
                     </div>
                   </div>
                 </div>
@@ -976,16 +987,16 @@ export default function App() {
                     <h3 className="text-lg font-bold text-white">Subscribe to SpaceX Newswire Bulletin</h3>
                     <p className="text-xs text-slate-400 mt-1">Get real-time orbital dispatch alerts and Superheavy telemetry logs sent directly to your screen.</p>
                   </div>
-                  <form onSubmit={handleNewsletterSubmit} className="flex gap-2 w-full md:w-auto">
+                  <form onSubmit={handleNewsletterSubmit} className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
                     <input
                       type="email"
                       required
                       placeholder="Insert email coordinate..."
                       value={newsletterEmail}
                       onChange={(e) => setNewsletterEmail(e.target.value)}
-                      className="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-slate-200 focus:outline-none focus:border-orange-500"
+                      className="bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-xs text-slate-200 focus:outline-none focus:border-orange-500 w-full sm:w-auto"
                     />
-                    <button type="submit" className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white font-extrabold rounded-xl text-xs shrink-0 transition-colors">
+                    <button type="submit" className="px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white font-extrabold rounded-xl text-xs shrink-0 transition-colors w-full sm:w-auto">
                       Subscribe Channel
                     </button>
                   </form>

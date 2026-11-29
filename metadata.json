@@ -1,5 +1,5 @@
 {
-  "name": "Aetheris SpaceX Portal",
+  "name": "Aetheris | SpaceX Explorer",
   "description": "A cinematic, immersive SpaceX-inspired portal featuring real-time launch countdowns, interactive space flight telemetry, modular rocket configurators, and user databases.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
