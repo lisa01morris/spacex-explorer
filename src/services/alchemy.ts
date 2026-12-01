@@ -134,8 +134,8 @@ export async function checkTransactionStatus(txHash: string, network: 'ethereum'
       return 'failed';
     }
     return 'completed'; // standard receipt fallback
-  } catch (err) {
-    return 'completed'; // grace
+  } catch (err: any) {
+    throw new Error(err?.message || 'Unable to verify transaction receipt via RPC.');
   }
 }
 

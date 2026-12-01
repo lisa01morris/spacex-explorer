@@ -1,28 +1,62 @@
-import { 
-  SpaceXUser, 
-  Mission, 
-  Testimonial, 
-  SpaceNews, 
-  GalleryItem, 
-  ActivityLog, 
+import {
+  SpaceXUser,
+  AccountPreferences,
+  Mission,
+  Testimonial,
+  SpaceNews,
+  GalleryItem,
+  ActivityLog,
   NewsletterSubscriber,
   RocketSpec,
-  WithdrawalRequest
+  FundingRecord,
+  SimulatedFundingRequest,
+  UserRole,
 } from '../types/spacex';
 
-import { loginWithGoogle, isFirebaseConfigured } from '../firebase';
+import {
+  auth,
+  loginUser,
+  registerUser,
+  loginWithGoogle,
+  logoutUser,
+  resetPassword,
+  getCurrentFirebaseToken,
+  buildProfileFromFirebaseUser,
+  isFirebaseConfigured,
+  type UserProfile,
+} from '../firebase';
 
-// Local storage keys
-const USERS_KEY = 'spacex_portal_users';
+// Public non-sensitive catalog / UI settings keys ONLY
 const MISSIONS_KEY = 'spacex_portal_missions';
 const TESTIMONIALS_KEY = 'spacex_portal_testimonials';
 const NEWS_KEY = 'spacex_portal_news';
 const GALLERY_KEY = 'spacex_portal_gallery';
 const SUBSCRIBERS_KEY = 'spacex_portal_subscribers';
-const LOGS_KEY = 'spacex_portal_logs';
-const CURRENT_USER_KEY = 'spacex_portal_current_user';
+const SOCIAL_SETTINGS_KEY = 'spacex_portal_social_settings';
 
-// --- INITIAL SEED DATA ---
+// Legacy sensitive keys that must be purged and NEVER used for account/financial persistence
+const LEGACY_SENSITIVE_KEYS = [
+  'spacex_portal_users',
+  'spacex_portal_current_user',
+  'spacex_portal_logs',
+  'spacex_portal_audit_logs',
+  'spacex_portal_funding_records',
+  'spacex_portal_funding_requests',
+  'spacex_portal_withdrawals',
+];
+
+export function purgeLegacySensitiveLocalStorage() {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  for (const key of LEGACY_SENSITIVE_KEYS) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
+// --- PUBLIC CATALOG SEED DATA (Non-user public display content) ---
 
 const SEED_ROCKETS: RocketSpec[] = [
   {
@@ -35,8 +69,9 @@ const SEED_ROCKETS: RocketSpec[] = [
     stages: 2,
     payloadToLeo: '150 - 250 t (fully reusable)',
     costPerLaunch: '$10,000,000 (Targeted)',
-    description: 'SpaceX’s Starship spacecraft and Super Heavy rocket represent a fully reusable transportation system designed to carry both crew and cargo to Earth orbit, the Moon, Mars, and beyond. It is the most powerful launch vehicle ever developed.',
-    image: 'https://images.unsplash.com/photo-1541185933-ef5d8ed016c2?auto=format&fit=crop&w=800&q=80'
+    description:
+      'SpaceX’s Starship spacecraft and Super Heavy rocket represent a fully reusable transportation system designed to carry both crew and cargo to Earth orbit, the Moon, Mars, and beyond. It is the most powerful launch vehicle ever developed.',
+    image: 'https://images.unsplash.com/photo-1541185933-ef5d8ed016c2?auto=format&fit=crop&w=800&q=80',
   },
   {
     id: 'falcon9',
@@ -48,8 +83,9 @@ const SEED_ROCKETS: RocketSpec[] = [
     stages: 2,
     payloadToLeo: '22,800 kg / 50,265 lbs',
     costPerLaunch: '$67,000,000',
-    description: 'Falcon 9 is a reusable, two-stage rocket designed and manufactured by SpaceX for the reliable and safe transport of people and payloads into Earth orbit and beyond. It is the world’s first orbital class reusable rocket.',
-    image: 'https://images.unsplash.com/photo-1516849841032-87cbac4d88f7?auto=format&fit=crop&w=800&q=80'
+    description:
+      'Falcon 9 is a reusable, two-stage rocket designed and manufactured by SpaceX for the reliable and safe transport of people and payloads into Earth orbit and beyond. It is the world’s first orbital class reusable rocket.',
+    image: 'https://images.unsplash.com/photo-1516849841032-87cbac4d88f7?auto=format&fit=crop&w=800&q=80',
   },
   {
     id: 'falconheavy',
@@ -61,8 +97,9 @@ const SEED_ROCKETS: RocketSpec[] = [
     stages: 2,
     payloadToLeo: '63,800 kg / 140,660 lbs',
     costPerLaunch: '$97,000,000',
-    description: 'Falcon Heavy is composed of three Falcon 9 nine-engine cores whose 27 Merlin engines together generate more than 5 million pounds of thrust at liftoff, equal to approximately eighteen 747 aircraft. It is one of the most capable rockets in operation.',
-    image: 'https://images.unsplash.com/photo-1628126235206-5260b9ea6441?auto=format&fit=crop&w=800&q=80'
+    description:
+      'Falcon Heavy is composed of three Falcon 9 nine-engine cores whose 27 Merlin engines together generate more than 5 million pounds of thrust at liftoff, equal to approximately eighteen 747 aircraft. It is one of the most capable rockets in operation.',
+    image: 'https://images.unsplash.com/photo-1628126235206-5260b9ea6441?auto=format&fit=crop&w=800&q=80',
   },
   {
     id: 'dragon',
@@ -74,9 +111,10 @@ const SEED_ROCKETS: RocketSpec[] = [
     stages: 1,
     payloadToLeo: '6,000 kg / 13,228 lbs',
     costPerLaunch: 'Contract-based transport',
-    description: 'The Dragon spacecraft is capable of carrying up to 7 passengers to and from Earth orbit, and beyond. It is the only spacecraft currently flying that is capable of returning significant amounts of cargo to Earth, and the first private spacecraft to take humans to the ISS.',
-    image: 'https://images.unsplash.com/photo-1541185933-ef5d8ed016c2?auto=format&fit=crop&w=800&q=80'
-  }
+    description:
+      'The Dragon spacecraft is capable of carrying up to 7 passengers to and from Earth orbit, and beyond. It is the only spacecraft currently flying that is capable of returning significant amounts of cargo to Earth, and the first private spacecraft to take humans to the ISS.',
+    image: 'https://images.unsplash.com/photo-1541185933-ef5d8ed016c2?auto=format&fit=crop&w=800&q=80',
+  },
 ];
 
 const SEED_MISSIONS: Mission[] = [
@@ -90,10 +128,11 @@ const SEED_MISSIONS: Mission[] = [
     customer: 'NASA Explorers Program',
     status: 'upcoming',
     launchSite: 'Starbase Pad A, Boca Chica, Texas',
-    details: 'The historic Artemis III mission will land the first humans near the Lunar South Pole using SpaceX’s Starship Human Landing System (HLS). Telemetry streams and communications arrays are operating in premium standby.',
+    details:
+      'The historic Artemis III mission will land the first humans near the Lunar South Pole using SpaceX’s Starship Human Landing System (HLS). Telemetry streams and communications arrays are operating in premium standby.',
     image: 'https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=800&q=80',
     latitude: 25.9912,
-    longitude: -97.1555
+    longitude: -97.1555,
   },
   {
     id: 'ms-02',
@@ -105,10 +144,11 @@ const SEED_MISSIONS: Mission[] = [
     customer: 'SpaceX Starlink Internet Corp',
     status: 'upcoming',
     launchSite: 'SLC-40, Cape Canaveral, Florida',
-    details: 'Deployment of another key cluster of Starlink v2 Mini satellites, increasing direct-to-cell capabilities and low-latency broadband coverage across maritime and remote arctic sectors.',
+    details:
+      'Deployment of another key cluster of Starlink v2 Mini satellites, increasing direct-to-cell capabilities and low-latency broadband coverage across maritime and remote arctic sectors.',
     image: 'https://images.unsplash.com/photo-1541185933-ef5d8ed016c2?auto=format&fit=crop&w=800&q=80',
     latitude: 28.5619,
-    longitude: -80.5774
+    longitude: -80.5774,
   },
   {
     id: 'ms-03',
@@ -120,10 +160,11 @@ const SEED_MISSIONS: Mission[] = [
     customer: 'Polaris Program',
     status: 'upcoming',
     launchSite: 'LC-39A, Kennedy Space Center, Florida',
-    details: 'This mission seeks to reach the highest Earth orbit flown since the Apollo program, testing modular extravehicular suits and validating laser-based space communications via the Starlink constellation.',
+    details:
+      'This mission seeks to reach the highest Earth orbit flown since the Apollo program, testing modular extravehicular suits and validating laser-based space communications via the Starlink constellation.',
     image: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=80',
     latitude: 28.6082,
-    longitude: -80.6041
+    longitude: -80.6041,
   },
   {
     id: 'ms-04',
@@ -136,10 +177,11 @@ const SEED_MISSIONS: Mission[] = [
     status: 'completed',
     launchSite: 'LC-39A, Kennedy Space Center, Florida',
     videoUrl: 'https://www.youtube.com/watch?v=Xh0mE7S4v_8',
-    details: 'A beautiful and successful launch sending the NASA Psyche probe on its long journey to the metal-rich asteroid Psyche orbiting the Sun between Mars and Jupiter. Both side boosters returned to landing zones 1 & 2 in perfect synchrony.',
+    details:
+      'A beautiful and successful launch sending the NASA Psyche probe on its long journey to the metal-rich asteroid Psyche orbiting the Sun between Mars and Jupiter. Both side boosters returned to landing zones 1 & 2 in perfect synchrony.',
     image: 'https://images.unsplash.com/photo-1517976487492-5750f3195933?auto=format&fit=crop&w=800&q=80',
     latitude: 28.6082,
-    longitude: -80.6041
+    longitude: -80.6041,
   },
   {
     id: 'ms-05',
@@ -152,11 +194,12 @@ const SEED_MISSIONS: Mission[] = [
     status: 'completed',
     launchSite: 'LC-39A, Kennedy Space Center, Florida',
     videoUrl: 'https://www.youtube.com/watch?v=UscfD_1fE4s',
-    details: 'Crew Dragon safely delivered four astronauts to the International Space Station. The booster successfully performed its landing burn on the drone ship "Just Read the Instructions" in the Atlantic Ocean.',
+    details:
+      'Crew Dragon safely delivered four astronauts to the International Space Station. The booster successfully performed its landing burn on the drone ship "Just Read the Instructions" in the Atlantic Ocean.',
     image: 'https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=800&q=80',
     latitude: 28.6082,
-    longitude: -80.6041
-  }
+    longitude: -80.6041,
+  },
 ];
 
 const SEED_TESTIMONIALS: Testimonial[] = [
@@ -166,8 +209,9 @@ const SEED_TESTIMONIALS: Testimonial[] = [
     logo: 'https://api.dicebear.com/7.x/identicon/svg?seed=nasa',
     author: 'Dr. Pamela Melroy',
     role: 'Deputy Administrator',
-    quote: 'SpaceX’s rapid iteration has revolutionized outer-space travel. Their Starship Human Landing System is critical for the sustainable return of Artemis explorers to the moon.',
-    category: 'scientific'
+    quote:
+      'SpaceX’s rapid iteration has revolutionized outer-space travel. Their Starship Human Landing System is critical for the sustainable return of Artemis explorers to the moon.',
+    category: 'scientific',
   },
   {
     id: 't-02',
@@ -175,8 +219,9 @@ const SEED_TESTIMONIALS: Testimonial[] = [
     logo: 'https://api.dicebear.com/7.x/identicon/svg?seed=tmobile',
     author: 'Mike Sievert',
     role: 'Chief Executive Officer',
-    quote: 'Integrating SpaceX’s Starlink direct-to-cell satellites allows us to eliminate dead zones forever. Truly an extraordinary leap in communication technology.',
-    category: 'starlink'
+    quote:
+      'Integrating SpaceX’s Starlink direct-to-cell satellites allows us to eliminate dead zones forever. Truly an extraordinary leap in communication technology.',
+    category: 'starlink',
   },
   {
     id: 't-03',
@@ -184,9 +229,10 @@ const SEED_TESTIMONIALS: Testimonial[] = [
     logo: 'https://api.dicebear.com/7.x/identicon/svg?seed=ses',
     author: 'Ruy Pinto',
     role: 'Chief Technology Officer',
-    quote: 'For over a decade, SpaceX has been our trusted partner. Their launch cadence and reusable booster technology have significantly reduced our capital expenditure in geostationary deployments.',
-    category: 'commercial'
-  }
+    quote:
+      'For over a decade, SpaceX has been our trusted partner. Their launch cadence and reusable booster technology have significantly reduced our capital expenditure in geostationary deployments.',
+    category: 'commercial',
+  },
 ];
 
 const SEED_NEWS: SpaceNews[] = [
@@ -194,26 +240,29 @@ const SEED_NEWS: SpaceNews[] = [
     id: 'n-01',
     title: 'Starship Integrated Flight Test 5 Achieves Perfect Catch',
     date: '2026-05-15',
-    summary: 'SpaceX successfully returned the Super Heavy first stage booster to the launch site, where it was caught by the mechanical "chopsticks" tower arms in a major milestone for full reusability.',
+    summary:
+      'SpaceX successfully returned the Super Heavy first stage booster to the launch site, where it was caught by the mechanical "chopsticks" tower arms in a major milestone for full reusability.',
     category: 'starship',
-    imageUrl: 'https://images.unsplash.com/photo-1541185933-ef5d8ed016c2?auto=format&fit=crop&w=800&q=80'
+    imageUrl: 'https://images.unsplash.com/photo-1541185933-ef5d8ed016c2?auto=format&fit=crop&w=800&q=80',
   },
   {
     id: 'n-02',
     title: 'Starlink Surpasses 6 Million Global Subscribers',
     date: '2026-06-20',
-    summary: 'Connecting schools, maritime fleets, aviation hubs, and remote families, the satellite constellation is now serving millions worldwide with gigabit laser links.',
+    summary:
+      'Connecting schools, maritime fleets, aviation hubs, and remote families, the satellite constellation is now serving millions worldwide with gigabit laser links.',
     category: 'starlink',
-    imageUrl: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=80'
+    imageUrl: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=80',
   },
   {
     id: 'n-03',
     title: 'Raptor 3 Engine Enters Mass Production in Texas',
     date: '2026-06-01',
-    summary: 'The simplified design, high-density metal 3D printing, and integrated cooling channels generate 280 tons of thrust with higher fuel efficiency.',
+    summary:
+      'The simplified design, high-density metal 3D printing, and integrated cooling channels generate 280 tons of thrust with higher fuel efficiency.',
     category: 'starship',
-    imageUrl: 'https://images.unsplash.com/photo-1516849841032-87cbac4d88f7?auto=format&fit=crop&w=800&q=80'
-  }
+    imageUrl: 'https://images.unsplash.com/photo-1516849841032-87cbac4d88f7?auto=format&fit=crop&w=800&q=80',
+  },
 ];
 
 const SEED_GALLERY: GalleryItem[] = [
@@ -222,76 +271,43 @@ const SEED_GALLERY: GalleryItem[] = [
     title: 'Starship Lift-off at Starbase Texas',
     type: 'image',
     url: 'https://images.unsplash.com/photo-1541185933-ef5d8ed016c2?auto=format&fit=crop&w=800&q=80',
-    category: 'launches'
+    category: 'launches',
   },
   {
     id: 'g-02',
     title: 'Falcon Heavy Triple Booster Return',
     type: 'image',
     url: 'https://images.unsplash.com/photo-1516849841032-87cbac4d88f7?auto=format&fit=crop&w=800&q=80',
-    category: 'launches'
+    category: 'launches',
   },
   {
     id: 'g-03',
     title: 'Dragon Cargo Capsule in ISS Proximity',
     type: 'image',
     url: 'https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=800&q=80',
-    category: 'spacecraft'
+    category: 'spacecraft',
   },
   {
     id: 'g-04',
     title: 'Starlink Orbital Constellation Ring',
     type: 'image',
     url: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=80',
-    category: 'starlink'
+    category: 'starlink',
   },
   {
     id: 'g-05',
     title: 'Humanity Mars Horizon Settlement Concept',
     type: 'image',
     url: 'https://images.unsplash.com/photo-1614728894747-a83421e2b9c9?auto=format&fit=crop&w=800&q=80',
-    category: 'mars'
-  }
+    category: 'mars',
+  },
 ];
 
-// Seed Users (including admin)
-const SEED_USERS: Record<string, SpaceXUser & { passwordHash: string }> = {
-  'admin@globalpresses.com': {
-    uid: 'spacex-admin-uid-001',
-    email: 'admin@globalpresses.com',
-    displayName: 'SpaceX Mission Director',
-    role: 'admin',
-    photoURL: 'https://api.dicebear.com/7.x/pixel-art/svg?seed=admin',
-    status: 'active',
-    createdAt: '2026-01-01T00:00:00Z',
-    savedMissions: ['ms-01', 'ms-04'],
-    favoriteSpacecraft: ['starship', 'dragon'],
-    mfaEnabled: true,
-    passwordHash: 'admin123', // Sample fallback
-    balance: 125000,
-    upgradeStatus: 'upgraded',
-    withdrawalPin: '1234'
-  },
-  'user@spacex.com': {
-    uid: 'spacex-user-uid-002',
-    email: 'user@spacex.com',
-    displayName: 'Starship Navigator',
-    role: 'user',
-    photoURL: 'https://api.dicebear.com/7.x/pixel-art/svg?seed=navigator',
-    status: 'active',
-    createdAt: '2026-02-15T10:00:00Z',
-    savedMissions: ['ms-02'],
-    favoriteSpacecraft: ['falcon9'],
-    mfaEnabled: false,
-    passwordHash: 'user123',
-    balance: 24500,
-    upgradeStatus: 'none',
-    withdrawalPin: '4321'
-  }
-};
-
-// Initialize localStorage databases
 export const initializeSpaceXDb = () => {
+  purgeLegacySensitiveLocalStorage();
+
+  if (typeof window === 'undefined' || !window.localStorage) return;
+
   if (!localStorage.getItem(MISSIONS_KEY)) {
     localStorage.setItem(MISSIONS_KEY, JSON.stringify(SEED_MISSIONS));
   }
@@ -304,38 +320,20 @@ export const initializeSpaceXDb = () => {
   if (!localStorage.getItem(GALLERY_KEY)) {
     localStorage.setItem(GALLERY_KEY, JSON.stringify(SEED_GALLERY));
   }
-  if (!localStorage.getItem(USERS_KEY)) {
-    localStorage.setItem(USERS_KEY, JSON.stringify(SEED_USERS));
-  }
   if (!localStorage.getItem(SUBSCRIBERS_KEY)) {
-    localStorage.setItem(SUBSCRIBERS_KEY, JSON.stringify([
-      { email: 'colony.mars@spacex.com', subscribedAt: '2026-05-10T11:00:00Z' }
-    ]));
-  }
-  if (!localStorage.getItem(LOGS_KEY)) {
-    localStorage.setItem(LOGS_KEY, JSON.stringify([
-      {
-        id: 'log-01',
-        userId: 'spacex-admin-uid-001',
-        userEmail: 'admin@globalpresses.com',
-        action: 'System Bootstrapped',
-        timestamp: '2026-06-30T10:00:00Z',
-        details: 'SpaceX orbital telemetry databases initialized safely.'
-      }
-    ]));
+    localStorage.setItem(SUBSCRIBERS_KEY, JSON.stringify([]));
   }
 };
 
-// Always trigger check on import
 initializeSpaceXDb();
 
-// --- DATA ACCESS & MUTATION FUNCTIONS ---
+// --- PUBLIC CATALOG ACCESSORS ---
 
 export const getRocketSpecs = (): RocketSpec[] => SEED_ROCKETS;
 
 export const getMissions = (): Mission[] => {
   const data = localStorage.getItem(MISSIONS_KEY);
-  return data ? JSON.parse(data) : [];
+  return data ? JSON.parse(data) : SEED_MISSIONS;
 };
 
 export const saveMissions = (missions: Mission[]) => {
@@ -344,7 +342,7 @@ export const saveMissions = (missions: Mission[]) => {
 
 export const getTestimonials = (): Testimonial[] => {
   const data = localStorage.getItem(TESTIMONIALS_KEY);
-  return data ? JSON.parse(data) : [];
+  return data ? JSON.parse(data) : SEED_TESTIMONIALS;
 };
 
 export const saveTestimonials = (testimonials: Testimonial[]) => {
@@ -353,7 +351,7 @@ export const saveTestimonials = (testimonials: Testimonial[]) => {
 
 export const getNews = (): SpaceNews[] => {
   const data = localStorage.getItem(NEWS_KEY);
-  return data ? JSON.parse(data) : [];
+  return data ? JSON.parse(data) : SEED_NEWS;
 };
 
 export const saveNews = (news: SpaceNews[]) => {
@@ -362,7 +360,7 @@ export const saveNews = (news: SpaceNews[]) => {
 
 export const getGallery = (): GalleryItem[] => {
   const data = localStorage.getItem(GALLERY_KEY);
-  return data ? JSON.parse(data) : [];
+  return data ? JSON.parse(data) : SEED_GALLERY;
 };
 
 export const saveGallery = (gallery: GalleryItem[]) => {
@@ -376,383 +374,13 @@ export const getSubscribers = (): NewsletterSubscriber[] => {
 
 export const subscribeToNewsletter = (email: string): boolean => {
   const list = getSubscribers();
-  if (list.some(s => s.email.toLowerCase() === email.toLowerCase())) {
+  if (list.some((s) => s.email.toLowerCase() === email.toLowerCase())) {
     return false;
   }
   list.push({ email, subscribedAt: new Date().toISOString() });
   localStorage.setItem(SUBSCRIBERS_KEY, JSON.stringify(list));
   return true;
 };
-
-export const getLogs = (): ActivityLog[] => {
-  const data = localStorage.getItem(LOGS_KEY);
-  return data ? JSON.parse(data) : [];
-};
-
-export const logActivity = (userId: string, email: string, action: string, details: string) => {
-  const logs = getLogs();
-  const newLog: ActivityLog = {
-    id: 'log-' + Math.random().toString(36).substr(2, 9),
-    userId,
-    userEmail: email,
-    action,
-    timestamp: new Date().toISOString(),
-    details
-  };
-  logs.unshift(newLog); // Put latest on top
-  localStorage.setItem(LOGS_KEY, JSON.stringify(logs.slice(0, 500))); // Keep last 500
-};
-
-// --- AUTH SERVICES ---
-
-export const getDbUsers = (): Record<string, SpaceXUser & { passwordHash: string }> => {
-  const data = localStorage.getItem(USERS_KEY);
-  return data ? JSON.parse(data) : {};
-};
-
-export const saveDbUsers = (users: Record<string, SpaceXUser & { passwordHash: string }>) => {
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
-};
-
-export const authenticateUser = (email: string, pass: string): SpaceXUser => {
-  const users = getDbUsers();
-  const user = users[email.toLowerCase()];
-  
-  if (!user) {
-    throw new Error('auth/user-not-found: Specified user record does not exist.');
-  }
-  if (user.status === 'suspended') {
-    throw new Error('auth/user-suspended: This user account has been suspended by flight directors.');
-  }
-  if (user.passwordHash !== pass) {
-    throw new Error('auth/wrong-password: Passcode verification mismatch.');
-  }
-
-  // Set active session
-  const activeUser: SpaceXUser = {
-    uid: user.uid,
-    email: user.email,
-    displayName: user.displayName,
-    role: user.role,
-    photoURL: user.photoURL,
-    status: user.status,
-    createdAt: user.createdAt,
-    savedMissions: user.savedMissions || [],
-    favoriteSpacecraft: user.favoriteSpacecraft || [],
-    mfaEnabled: user.mfaEnabled || false,
-    balance: user.balance !== undefined ? user.balance : 0,
-    upgradeStatus: user.upgradeStatus || 'none',
-    withdrawalPin: user.withdrawalPin || ''
-  };
-  localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(activeUser));
-  logActivity(activeUser.uid, activeUser.email, 'Logged In', 'Successful email credential authentication.');
-  return activeUser;
-};
-
-export const registerUserDb = (email: string, pass: string, displayName: string): SpaceXUser => {
-  const users = getDbUsers();
-  const lowerEmail = email.toLowerCase();
-  
-  if (users[lowerEmail]) {
-    throw new Error('auth/email-already-in-use: An account already exists for this email coordinate.');
-  }
-
-  const newUser = {
-    uid: 'u-' + Math.random().toString(36).substr(2, 9),
-    email,
-    displayName,
-    role: 'user' as const,
-    photoURL: `https://api.dicebear.com/7.x/pixel-art/svg?seed=${displayName}`,
-    status: 'active' as const,
-    createdAt: new Date().toISOString(),
-    savedMissions: [],
-    favoriteSpacecraft: [],
-    mfaEnabled: false,
-    passwordHash: pass,
-    balance: 15000, // Seed with $15,000 for users to test withdrawals
-    upgradeStatus: 'none' as const,
-    withdrawalPin: ''
-  };
-
-  users[lowerEmail] = newUser;
-  saveDbUsers(users);
-
-  const activeUser: SpaceXUser = {
-    uid: newUser.uid,
-    email: newUser.email,
-    displayName: newUser.displayName,
-    role: newUser.role,
-    photoURL: newUser.photoURL,
-    status: newUser.status,
-    createdAt: newUser.createdAt,
-    savedMissions: newUser.savedMissions,
-    favoriteSpacecraft: newUser.favoriteSpacecraft,
-    mfaEnabled: newUser.mfaEnabled,
-    balance: newUser.balance,
-    upgradeStatus: newUser.upgradeStatus,
-    withdrawalPin: newUser.withdrawalPin
-  };
-
-  localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(activeUser));
-  logActivity(activeUser.uid, activeUser.email, 'Account Created', `New user registered: ${displayName}`);
-  return activeUser;
-};
-
-export const authenticateWithGoogleDb = async (): Promise<SpaceXUser> => {
-  let email = '';
-  let displayName = '';
-  let photoURL = '';
-  let uid = '';
-
-  if (isFirebaseConfigured) {
-    try {
-      const fbProfile = await loginWithGoogle();
-      uid = fbProfile.uid;
-      email = fbProfile.email || `google.${uid}@spacex.com`;
-      displayName = fbProfile.displayName || 'Google Explorer';
-      photoURL = fbProfile.photoURL || `https://api.dicebear.com/7.x/adventurer/svg?seed=${uid}`;
-    } catch (err: any) {
-      console.error("Firebase Google Auth error, utilizing simulated auth:", err);
-      throw err;
-    }
-  } else {
-    // Simulated auth fallback
-    const randId = Math.random().toString(36).substr(2, 5);
-    uid = 'u-g-' + Math.random().toString(36).substr(2, 9);
-    email = `starlink.user.${randId}@gmail.com`;
-    displayName = `Astro Explorer ${randId.toUpperCase()}`;
-    photoURL = `https://api.dicebear.com/7.x/adventurer/svg?seed=${randId}`;
-  }
-
-  const users = getDbUsers();
-  const lowerEmail = email.toLowerCase();
-  let user = users[lowerEmail];
-
-  if (!user) {
-    user = {
-      uid,
-      email,
-      displayName,
-      role: 'user',
-      photoURL,
-      status: 'active',
-      createdAt: new Date().toISOString(),
-      savedMissions: [],
-      favoriteSpacecraft: [],
-      mfaEnabled: false,
-      passwordHash: 'google-sso',
-      balance: 15000, // Seed with $15,000 for users to test withdrawals
-      upgradeStatus: 'none',
-      withdrawalPin: ''
-    };
-    users[lowerEmail] = user;
-    saveDbUsers(users);
-  } else if (user.status === 'suspended') {
-    throw new Error('auth/user-suspended: Account suspended.');
-  }
-
-  const activeUser: SpaceXUser = {
-    uid: user.uid,
-    email: user.email,
-    displayName: user.displayName,
-    role: user.role,
-    photoURL: user.photoURL,
-    status: user.status,
-    createdAt: user.createdAt,
-    savedMissions: user.savedMissions || [],
-    favoriteSpacecraft: user.favoriteSpacecraft || [],
-    mfaEnabled: user.mfaEnabled || false,
-    balance: user.balance !== undefined ? user.balance : 15000,
-    upgradeStatus: user.upgradeStatus || 'none',
-    withdrawalPin: user.withdrawalPin || ''
-  };
-
-  localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(activeUser));
-  logActivity(activeUser.uid, activeUser.email, 'Logged In (Google)', 'SSO Authorization successfully granted.');
-  return activeUser;
-};
-
-export const logoutUserDb = () => {
-  const activeSession = localStorage.getItem(CURRENT_USER_KEY);
-  if (activeSession) {
-    const u = JSON.parse(activeSession);
-    logActivity(u.uid, u.email, 'Logged Out', 'Active browser session terminated.');
-  }
-  localStorage.removeItem(CURRENT_USER_KEY);
-};
-
-export const getCurrentSessionUser = (): SpaceXUser | null => {
-  const data = localStorage.getItem(CURRENT_USER_KEY);
-  return data ? JSON.parse(data) : null;
-};
-
-export const updateProfileDb = (uid: string, updates: { displayName?: string; photoURL?: string; mfaEnabled?: boolean }): SpaceXUser => {
-  const users = getDbUsers();
-  let foundKey = '';
-  
-  for (const k in users) {
-    if (users[k].uid === uid) {
-      foundKey = k;
-      break;
-    }
-  }
-
-  if (!foundKey) throw new Error('User not found.');
-
-  if (updates.displayName !== undefined) users[foundKey].displayName = updates.displayName;
-  if (updates.photoURL !== undefined) users[foundKey].photoURL = updates.photoURL;
-  if (updates.mfaEnabled !== undefined) users[foundKey].mfaEnabled = updates.mfaEnabled;
-
-  saveDbUsers(users);
-
-  const updatedSession: SpaceXUser = {
-    uid: users[foundKey].uid,
-    email: users[foundKey].email,
-    displayName: users[foundKey].displayName,
-    role: users[foundKey].role,
-    photoURL: users[foundKey].photoURL,
-    status: users[foundKey].status,
-    createdAt: users[foundKey].createdAt,
-    savedMissions: users[foundKey].savedMissions || [],
-    favoriteSpacecraft: users[foundKey].favoriteSpacecraft || [],
-    mfaEnabled: users[foundKey].mfaEnabled || false
-  };
-
-  localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updatedSession));
-  logActivity(updatedSession.uid, updatedSession.email, 'Profile Updated', 'Modified credential attributes.');
-  return updatedSession;
-};
-
-export const toggleSaveMission = (uid: string, missionId: string): SpaceXUser => {
-  const users = getDbUsers();
-  let foundKey = '';
-  for (const k in users) {
-    if (users[k].uid === uid) {
-      foundKey = k;
-      break;
-    }
-  }
-
-  if (!foundKey) throw new Error('User not found.');
-  
-  if (!users[foundKey].savedMissions) users[foundKey].savedMissions = [];
-  const index = users[foundKey].savedMissions.indexOf(missionId);
-  if (index > -1) {
-    users[foundKey].savedMissions.splice(index, 1);
-  } else {
-    users[foundKey].savedMissions.push(missionId);
-  }
-
-  saveDbUsers(users);
-  const updated = {
-    ...users[foundKey],
-    savedMissions: users[foundKey].savedMissions
-  };
-  localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updated));
-  return updated;
-};
-
-export const toggleFavoriteSpacecraft = (uid: string, craftId: string): SpaceXUser => {
-  const users = getDbUsers();
-  let foundKey = '';
-  for (const k in users) {
-    if (users[k].uid === uid) {
-      foundKey = k;
-      break;
-    }
-  }
-
-  if (!foundKey) throw new Error('User not found.');
-  
-  if (!users[foundKey].favoriteSpacecraft) users[foundKey].favoriteSpacecraft = [];
-  const index = users[foundKey].favoriteSpacecraft.indexOf(craftId);
-  if (index > -1) {
-    users[foundKey].favoriteSpacecraft.splice(index, 1);
-  } else {
-    users[foundKey].favoriteSpacecraft.push(craftId);
-  }
-
-  saveDbUsers(users);
-  const updated = {
-    ...users[foundKey],
-    favoriteSpacecraft: users[foundKey].favoriteSpacecraft
-  };
-  localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updated));
-  return updated;
-};
-
-export const submitInvestorVerificationDb = (
-  uid: string, 
-  data: { 
-    firstName: string; 
-    secondName: string; 
-    lastName: string; 
-    annualIncome: string; 
-    dob: string; 
-    ssn: string; 
-    address: string; 
-  }
-): SpaceXUser => {
-  const users = getDbUsers();
-  let foundKey = '';
-  for (const k in users) {
-    if (users[k].uid === uid) {
-      foundKey = k;
-      break;
-    }
-  }
-
-  if (!foundKey) throw new Error('User not found.');
-
-  users[foundKey].firstName = data.firstName;
-  users[foundKey].secondName = data.secondName;
-  users[foundKey].lastName = data.lastName;
-  users[foundKey].annualIncome = data.annualIncome;
-  users[foundKey].dob = data.dob;
-  users[foundKey].ssn = data.ssn;
-  users[foundKey].address = data.address;
-  users[foundKey].isInvestorRegistered = true;
-  users[foundKey].investorStatus = 'pending';
-
-  saveDbUsers(users);
-  
-  const updated = {
-    ...users[foundKey]
-  };
-  localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(updated));
-  
-  logActivity(uid, updated.email, 'Investor Profile Submitted', `Accredited investor application submitted for ${data.firstName} ${data.lastName}.`);
-  return updated;
-};
-
-export const updateInvestorStatusDb = (email: string, status: 'pending' | 'approved' | 'rejected'): void => {
-  const users = getDbUsers();
-  const lowerEmail = email.toLowerCase();
-  if (users[lowerEmail]) {
-    users[lowerEmail].investorStatus = status;
-    saveDbUsers(users);
-    
-    // Also update if it is the current user session
-    const currentSession = getCurrentSessionUser();
-    if (currentSession && currentSession.email.toLowerCase() === lowerEmail) {
-      currentSession.investorStatus = status;
-      currentSession.firstName = users[lowerEmail].firstName;
-      currentSession.secondName = users[lowerEmail].secondName;
-      currentSession.lastName = users[lowerEmail].lastName;
-      currentSession.annualIncome = users[lowerEmail].annualIncome;
-      currentSession.dob = users[lowerEmail].dob;
-      currentSession.ssn = users[lowerEmail].ssn;
-      currentSession.address = users[lowerEmail].address;
-      currentSession.isInvestorRegistered = users[lowerEmail].isInvestorRegistered;
-      localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentSession));
-    }
-  }
-};
-
-// --- FINANCIAL, SOCIALS, & WITHDRAWAL OPERATIONS ---
-
-const SOCIAL_SETTINGS_KEY = 'spacex_portal_social_settings';
-const WITHDRAWALS_KEY = 'spacex_portal_withdrawals';
 
 export interface SocialSettings {
   telegram: string;
@@ -761,7 +389,7 @@ export interface SocialSettings {
 
 const DEFAULT_SOCIALS: SocialSettings = {
   telegram: 'https://t.me/SpaceX_Official',
-  whatsapp: 'https://wa.me/18149898958'
+  whatsapp: 'https://wa.me/18149898958',
 };
 
 export const getSocialSettingsDb = (): SocialSettings => {
@@ -771,14 +399,8 @@ export const getSocialSettingsDb = (): SocialSettings => {
     return DEFAULT_SOCIALS;
   }
   try {
-    const parsed = JSON.parse(data);
-    // Auto-migrate old default phone number if present
-    if (parsed.whatsapp === 'https://wa.me/1234567890') {
-      parsed.whatsapp = 'https://wa.me/18149898958';
-      localStorage.setItem(SOCIAL_SETTINGS_KEY, JSON.stringify(parsed));
-    }
-    return parsed;
-  } catch (e) {
+    return JSON.parse(data);
+  } catch {
     return DEFAULT_SOCIALS;
   }
 };
@@ -787,159 +409,424 @@ export const saveSocialSettingsDb = (settings: SocialSettings) => {
   localStorage.setItem(SOCIAL_SETTINGS_KEY, JSON.stringify(settings));
 };
 
-export const getWithdrawalsDb = (): WithdrawalRequest[] => {
-  const data = localStorage.getItem(WITHDRAWALS_KEY);
-  return data ? JSON.parse(data) : [];
-};
+// --- CENTRALIZED AUTHENTICATED BACKEND API CLIENT ---
 
-export const saveWithdrawalsDb = (reqs: WithdrawalRequest[]) => {
-  localStorage.setItem(WITHDRAWALS_KEY, JSON.stringify(reqs));
-};
-
-export const submitWithdrawalDb = (userId: string, amount: number, pin: string): WithdrawalRequest => {
-  const users = getDbUsers();
-  let foundUserKey = '';
-  for (const k in users) {
-    if (users[k].uid === userId) {
-      foundUserKey = k;
-      break;
-    }
-  }
-  if (!foundUserKey) throw new Error('User account not found.');
-  const user = users[foundUserKey];
-
-  if ((user.balance || 0) < amount) {
-    throw new Error(`Insufficient funds. Your active balance is $${(user.balance || 0).toLocaleString()}`);
-  }
-  if (user.withdrawalPin && user.withdrawalPin !== pin) {
-    throw new Error('Incorrect Security PIN. Authorization denied.');
+async function authorizedApiFetch<T = any>(
+  path: string,
+  init: RequestInit = {},
+  forceRefresh = false
+): Promise<T> {
+  const token = await getCurrentFirebaseToken(forceRefresh);
+  if (!token) {
+    throw new Error('Authentication required: No active verified Firebase ID token.');
   }
 
-  const withdrawals = getWithdrawalsDb();
-  const req: WithdrawalRequest = {
-    id: 'wdr-' + Math.random().toString(36).substr(2, 5),
-    userId,
-    email: user.email,
-    displayName: user.displayName,
-    amount,
-    status: 'pending',
-    createdAt: new Date().toISOString(),
-    pinEntered: pin
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init.headers || {}),
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error(
+      'Centralized backend API unavailable. Ensure the Express API server and Firebase Admin SDK are running.'
+    );
+  }
+
+  const data = await res.json();
+  if (!res.ok) {
+    const err: any = new Error(data?.error || `Request failed with status ${res.status}.`);
+    err.statusCode = res.status;
+    throw err;
+  }
+
+  return data as T;
+}
+
+function normalizeUserRecord(
+  backendUser: Record<string, any>,
+  fbProfile?: UserProfile
+): SpaceXUser {
+  const authoritativeRole: UserRole =
+    fbProfile?.role === 'super_admin' || backendUser.role === 'super_admin'
+      ? 'super_admin'
+      : 'user';
+
+  const uid = String(backendUser.uid || fbProfile?.uid || '');
+  const email = String(backendUser.email || fbProfile?.email || '').toLowerCase();
+
+  return {
+    uid,
+    email,
+    displayName: String(
+      backendUser.displayName || fbProfile?.displayName || email.split('@')[0] || 'Commander'
+    ),
+    role: authoritativeRole,
+    photoURL:
+      backendUser.photoURL ||
+      fbProfile?.photoURL ||
+      `https://api.dicebear.com/7.x/adventurer/svg?seed=${uid}`,
+    providerId: backendUser.providerId || fbProfile?.providerId || 'password',
+    emailVerified:
+      fbProfile?.emailVerified !== undefined
+        ? fbProfile.emailVerified
+        : Boolean(backendUser.emailVerified),
+    status: backendUser.status === 'suspended' ? 'suspended' : 'active',
+    createdAt: String(backendUser.createdAt || fbProfile?.createdAt || new Date().toISOString()),
+    savedMissions: Array.isArray(backendUser.savedMissions) ? backendUser.savedMissions : [],
+    favoriteSpacecraft: Array.isArray(backendUser.favoriteSpacecraft)
+      ? backendUser.favoriteSpacecraft
+      : [],
+    mfaEnabled: Boolean(backendUser.mfaEnabled),
+    legalName: backendUser.legalName,
+    country: backendUser.country,
+    residentialAddress: backendUser.residentialAddress,
+    dob: backendUser.dob,
+    annualIncome: backendUser.annualIncome,
+    requiresComplianceVerification: Boolean(backendUser.requiresComplianceVerification),
+    requiresFinancialEligibility: Boolean(backendUser.requiresFinancialEligibility),
+    ageVerified18Plus: Boolean(backendUser.ageVerified18Plus || backendUser.dob),
+    hasComplianceAddress: Boolean(backendUser.hasComplianceAddress || backendUser.residentialAddress),
+    hasFinancialEligibility: Boolean(backendUser.hasFinancialEligibility || backendUser.annualIncome),
+    privacyAcceptedAt: backendUser.privacyAcceptedAt,
+    onboardingCompleted:
+      backendUser.onboardingCompleted !== undefined
+        ? Boolean(backendUser.onboardingCompleted)
+        : authoritativeRole === 'super_admin',
+    onboardingCompletedAt: backendUser.onboardingCompletedAt,
+    accountPreferences: backendUser.accountPreferences,
+    profileCompletionPct:
+      typeof backendUser.profileCompletionPct === 'number'
+        ? backendUser.profileCompletionPct
+        : authoritativeRole === 'super_admin'
+        ? 100
+        : 25,
+    isInvestorRegistered: Boolean(backendUser.isInvestorRegistered),
+    investorStatus: backendUser.investorStatus,
+    balance: typeof backendUser.balance === 'number' ? backendUser.balance : 0,
+    upgradeStatus: backendUser.upgradeStatus || 'none',
   };
+}
 
-  withdrawals.unshift(req);
-  saveWithdrawalsDb(withdrawals);
+export async function recordActivityDb(
+  action: string,
+  details: string
+): Promise<ActivityLog | null> {
+  try {
+    const data = await authorizedApiFetch<{ log: ActivityLog }>('/api/users/activity', {
+      method: 'POST',
+      body: JSON.stringify({ action, details }),
+    });
+    return data.log || null;
+  } catch {
+    return null;
+  }
+}
 
-  logActivity(userId, user.email, 'Withdrawal Requested', `Submitted withdrawal request of $${amount.toLocaleString()}`);
-  return req;
+export async function syncUserWithBackendDb(fbProfile: UserProfile): Promise<SpaceXUser> {
+  const [syncData, sessionData] = await Promise.all([
+    authorizedApiFetch<{ user: Record<string, any> }>('/api/users/sync', {
+      method: 'POST',
+      body: JSON.stringify({
+        displayName: fbProfile.displayName,
+        photoURL: fbProfile.photoURL,
+      }),
+    }),
+    authorizedApiFetch<{ role?: string }>('/api/auth/session'),
+  ]);
+
+  const role: UserRole =
+    sessionData.role === 'super_admin' || fbProfile.role === 'super_admin'
+      ? 'super_admin'
+      : 'user';
+
+  return normalizeUserRecord(
+    { ...syncData.user, role },
+    { ...fbProfile, role }
+  );
+}
+
+export async function hydrateUserFromBackendDb(fbProfile?: UserProfile): Promise<{
+  user: SpaceXUser | null;
+  fundingRequests: SimulatedFundingRequest[];
+  fundingRecords: FundingRecord[];
+  activityLogs: ActivityLog[];
+  backendError?: string;
+}> {
+  const token = await getCurrentFirebaseToken(false);
+  if (!token) {
+    return {
+      user: null,
+      fundingRequests: [],
+      fundingRecords: [],
+      activityLogs: [],
+    };
+  }
+
+  try {
+    const data = await authorizedApiFetch<{
+      profile: Record<string, any> | null;
+      fundingRequests?: SimulatedFundingRequest[];
+      fundingRecords?: FundingRecord[];
+      activityLogs?: ActivityLog[];
+    }>('/api/users/me');
+
+    if (!data.profile) {
+      return {
+        user: null,
+        fundingRequests: [],
+        fundingRecords: [],
+        activityLogs: [],
+      };
+    }
+
+    const user = normalizeUserRecord(data.profile, fbProfile);
+    if (user.status === 'suspended') {
+      throw new Error('This user account has been suspended by flight directors.');
+    }
+
+    return {
+      user,
+      fundingRequests: Array.isArray(data.fundingRequests) ? data.fundingRequests : [],
+      fundingRecords: Array.isArray(data.fundingRecords) ? data.fundingRecords : [],
+      activityLogs: Array.isArray(data.activityLogs) ? data.activityLogs : [],
+    };
+  } catch (err: any) {
+    return {
+      user: null,
+      fundingRequests: [],
+      fundingRecords: [],
+      activityLogs: [],
+      backendError: err?.message || 'Unable to reach centralized backend user record.',
+    };
+  }
+}
+
+export const authenticateUser = async (email: string, pass: string): Promise<SpaceXUser> => {
+  if (!isFirebaseConfigured) {
+    throw new Error('Firebase Authentication is not configured.');
+  }
+  const fbProfile = await loginUser(email, pass);
+  const syncedUser = await syncUserWithBackendDb(fbProfile);
+  await recordActivityDb('Logged In', 'Verified Firebase email/password session.');
+  const hydrated = await hydrateUserFromBackendDb(fbProfile);
+  return hydrated.user || syncedUser;
 };
 
-export const setUserWithdrawalPinDb = (userId: string, pin: string): SpaceXUser => {
-  const users = getDbUsers();
-  let foundUserKey = '';
-  for (const k in users) {
-    if (users[k].uid === userId) {
-      foundUserKey = k;
-      break;
-    }
+export const registerUserDb = async (
+  email: string,
+  pass: string,
+  displayName: string
+): Promise<SpaceXUser> => {
+  if (!isFirebaseConfigured) {
+    throw new Error('Firebase Authentication is not configured.');
   }
-  if (!foundUserKey) throw new Error('User not found.');
-  users[foundUserKey].withdrawalPin = pin;
-  saveDbUsers(users);
-
-  // Sync session
-  const currentSession = getCurrentSessionUser();
-  if (currentSession && currentSession.uid === userId) {
-    currentSession.withdrawalPin = pin;
-    localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentSession));
-  }
-
-  logActivity(userId, users[foundUserKey].email, 'Withdrawal PIN Configured', 'Set a new 4-digit security withdrawal PIN.');
-  return users[foundUserKey];
+  const fbProfile = await registerUser(email, pass, displayName);
+  const syncedUser = await syncUserWithBackendDb(fbProfile);
+  const hydrated = await hydrateUserFromBackendDb(fbProfile);
+  return hydrated.user || syncedUser;
 };
 
-export const submitUpgradeRequestDb = (userId: string): SpaceXUser => {
-  const users = getDbUsers();
-  let foundUserKey = '';
-  for (const k in users) {
-    if (users[k].uid === userId) {
-      foundUserKey = k;
-      break;
-    }
+export const authenticateWithGoogleDb = async (): Promise<SpaceXUser> => {
+  if (!isFirebaseConfigured) {
+    throw new Error('Firebase Authentication is not configured.');
   }
-  if (!foundUserKey) throw new Error('User not found.');
-  users[foundUserKey].upgradeStatus = 'pending';
-  saveDbUsers(users);
-
-  // Sync session
-  const currentSession = getCurrentSessionUser();
-  if (currentSession && currentSession.uid === userId) {
-    currentSession.upgradeStatus = 'pending';
-    localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentSession));
-  }
-
-  logActivity(userId, users[foundUserKey].email, 'Upgrade Requested', 'Requested an account upgrade to PRO level.');
-  return users[foundUserKey];
+  const fbProfile = await loginWithGoogle();
+  const syncedUser = await syncUserWithBackendDb(fbProfile);
+  await recordActivityDb(
+    'Logged In (Google)',
+    `Google SSO authenticated with verified role: ${syncedUser.role}.`
+  );
+  const hydrated = await hydrateUserFromBackendDb(fbProfile);
+  return hydrated.user || syncedUser;
 };
 
-export const updateUserBalanceDb = (email: string, amount: number): void => {
-  const users = getDbUsers();
-  const lowerEmail = email.toLowerCase();
-  if (users[lowerEmail]) {
-    users[lowerEmail].balance = amount;
-    saveDbUsers(users);
-
-    const currentSession = getCurrentSessionUser();
-    if (currentSession && currentSession.email.toLowerCase() === lowerEmail) {
-      currentSession.balance = amount;
-      localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentSession));
-    }
-  }
+export const refreshAuthSessionClaims = async (): Promise<SpaceXUser | null> => {
+  if (!auth?.currentUser) return null;
+  const fbProfile = await buildProfileFromFirebaseUser(auth.currentUser, true);
+  const syncedUser = await syncUserWithBackendDb(fbProfile);
+  const hydrated = await hydrateUserFromBackendDb(fbProfile);
+  return hydrated.user || syncedUser;
 };
 
-export const updateUserUpgradeStatusDb = (email: string, status: 'none' | 'pending' | 'upgraded'): void => {
-  const users = getDbUsers();
-  const lowerEmail = email.toLowerCase();
-  if (users[lowerEmail]) {
-    users[lowerEmail].upgradeStatus = status;
-    saveDbUsers(users);
+export interface OnboardingSubmissionInput {
+  legalName: string;
+  displayName: string;
+  country: string;
+  dob: string;
+  requiresComplianceVerification: boolean;
+  residentialAddress?: string;
+  requiresFinancialEligibility: boolean;
+  annualIncome?: string;
+  accountPreferences: AccountPreferences;
+  privacyAccepted: boolean;
+}
 
-    const currentSession = getCurrentSessionUser();
-    if (currentSession && currentSession.email.toLowerCase() === lowerEmail) {
-      currentSession.upgradeStatus = status;
-      localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentSession));
-    }
+export const submitOnboardingDb = async (
+  _uid: string,
+  input: OnboardingSubmissionInput
+): Promise<SpaceXUser> => {
+  if (!input.privacyAccepted) {
+    throw new Error('You must review and accept the Privacy Notice before continuing.');
   }
+
+  const dobDate = new Date(`${input.dob}T00:00:00Z`);
+  if (Number.isNaN(dobDate.getTime())) {
+    throw new Error('Please enter a valid date of birth.');
+  }
+  const now = new Date();
+  let age = now.getUTCFullYear() - dobDate.getUTCFullYear();
+  const mDiff = now.getUTCMonth() - dobDate.getUTCMonth();
+  if (mDiff < 0 || (mDiff === 0 && now.getUTCDate() < dobDate.getUTCDate())) {
+    age -= 1;
+  }
+  if (age < 18) {
+    throw new Error('Eligibility verification requires users to be at least 18 years old.');
+  }
+
+  const data = await authorizedApiFetch<{ user: Record<string, any> }>(
+    '/api/users/onboarding',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    }
+  );
+
+  return normalizeUserRecord(data.user);
 };
 
-export const processWithdrawalDb = (id: string, status: 'approved' | 'rejected'): void => {
-  const withdrawals = getWithdrawalsDb();
-  const req = withdrawals.find(w => w.id === id);
-  if (!req) return;
-
-  req.status = status;
-  saveWithdrawalsDb(withdrawals);
-
-  if (status === 'approved') {
-    // Subtract from user balance
-    const users = getDbUsers();
-    let foundKey = '';
-    for (const k in users) {
-      if (users[k].uid === req.userId) {
-        foundKey = k;
-        break;
-      }
+export const updateUserProfileSelfDb = async (updates: {
+  displayName?: string;
+  photoURL?: string;
+  country?: string;
+  savedMissions?: string[];
+  favoriteSpacecraft?: string[];
+  mfaEnabled?: boolean;
+  accountPreferences?: Partial<AccountPreferences>;
+}): Promise<SpaceXUser> => {
+  const data = await authorizedApiFetch<{ user: Record<string, any> }>(
+    '/api/users/me/profile',
+    {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
     }
-    if (foundKey) {
-      const user = users[foundKey];
-      user.balance = Math.max(0, (user.balance || 0) - req.amount);
-      saveDbUsers(users);
+  );
+  return normalizeUserRecord(data.user);
+};
 
-      const currentSession = getCurrentSessionUser();
-      if (currentSession && currentSession.uid === req.userId) {
-        currentSession.balance = user.balance;
-        localStorage.setItem(CURRENT_USER_KEY, JSON.stringify(currentSession));
-      }
-    }
+export const toggleSaveMissionDb = async (
+  currentSavedMissions: string[],
+  missionId: string
+): Promise<SpaceXUser> => {
+  const exists = currentSavedMissions.includes(missionId);
+  const nextSaved = exists
+    ? currentSavedMissions.filter((id) => id !== missionId)
+    : [...currentSavedMissions, missionId];
+  return updateUserProfileSelfDb({ savedMissions: nextSaved });
+};
+
+export const toggleFavoriteSpacecraftDb = async (
+  currentFavorites: string[],
+  craftId: string
+): Promise<SpaceXUser> => {
+  const exists = currentFavorites.includes(craftId);
+  const nextFavs = exists
+    ? currentFavorites.filter((id) => id !== craftId)
+    : [...currentFavorites, craftId];
+  return updateUserProfileSelfDb({ favoriteSpacecraft: nextFavs });
+};
+
+export const submitUpgradeRequestDb = async (): Promise<SpaceXUser> => {
+  const data = await authorizedApiFetch<{ user: Record<string, any> }>(
+    '/api/users/me/upgrade-request',
+    { method: 'POST' }
+  );
+  return normalizeUserRecord(data.user);
+};
+
+export const submitSimulatedFundingRequestDb = async (
+  _uid: string,
+  amountUsd: number,
+  reason: string
+): Promise<SimulatedFundingRequest> => {
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0 || amountUsd > 1_000_000) {
+    throw new Error('Simulated funding request must be between $1 and $1,000,000.');
   }
+  const cleanReason = reason.trim();
+  if (cleanReason.length < 3) {
+    throw new Error('Please provide a brief purpose for the simulated funding request.');
+  }
+
+  const data = await authorizedApiFetch<{ fundingRequest: SimulatedFundingRequest }>(
+    '/api/funding-requests',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        amountUsd: Number(amountUsd.toFixed(2)),
+        reason: cleanReason,
+        simulated: true,
+      }),
+    }
+  );
+  return data.fundingRequest;
+};
+
+export const processSimulatedFundingRequestDb = async (
+  requestId: string,
+  decision: 'approved' | 'rejected',
+  adminMessage: string,
+  reviewer: SpaceXUser
+): Promise<SimulatedFundingRequest> => {
+  if (reviewer.role !== 'super_admin') {
+    throw new Error('Forbidden: Only an authorized Super Admin can review funding requests.');
+  }
+
+  const data = await authorizedApiFetch<{ fundingRequest: SimulatedFundingRequest }>(
+    `/api/admin/funding-requests/${encodeURIComponent(requestId)}/decision`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ decision, adminMessage }),
+    }
+  );
+  return data.fundingRequest;
+};
+
+export const updatePermittedUserProfileDb = async (
+  targetUid: string,
+  updates: {
+    displayName?: string;
+    country?: string;
+    onboardingCompleted?: boolean;
+    investorStatus?: 'pending' | 'approved' | 'rejected';
+    upgradeStatus?: 'none' | 'pending' | 'upgraded';
+    accountPreferences?: AccountPreferences;
+  },
+  actor: SpaceXUser
+): Promise<SpaceXUser> => {
+  if (actor.role !== 'super_admin') {
+    throw new Error('Forbidden: Super Admin privileges required.');
+  }
+
+  const data = await authorizedApiFetch<{ user: Record<string, any> }>(
+    `/api/admin/users/${encodeURIComponent(targetUid)}/profile`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    }
+  );
+  return normalizeUserRecord(data.user);
+};
+
+export const resetUserPasswordDb = async (email: string): Promise<void> => {
+  await resetPassword(email);
+};
+
+export const logoutUserDb = async () => {
+  purgeLegacySensitiveLocalStorage();
+  await recordActivityDb('Logged Out', 'Active session terminated cleanly.');
+  await logoutUser().catch(() => {});
 };

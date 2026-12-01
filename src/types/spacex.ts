@@ -1,4 +1,10 @@
-export type UserRole = 'user' | 'admin';
+export type UserRole = 'user' | 'super_admin';
+
+export interface AccountPreferences {
+  focusArea: 'missions' | 'research' | 'portfolio' | 'telemetry';
+  experienceLevel: 'beginner' | 'intermediate' | 'advanced';
+  emailAlerts: boolean;
+}
 
 export interface SpaceXUser {
   uid: string;
@@ -6,23 +12,49 @@ export interface SpaceXUser {
   displayName: string;
   role: UserRole;
   photoURL?: string;
+  providerId?: string;
+  emailVerified?: boolean;
   status: 'active' | 'suspended';
   createdAt: string;
   savedMissions: string[]; // Mission IDs
   favoriteSpacecraft: string[]; // Spacecraft IDs
   mfaEnabled: boolean;
-  firstName?: string;
-  secondName?: string;
-  lastName?: string;
-  annualIncome?: string;
+  // Structured onboarding & profile fields
+  legalName?: string;
+  country?: string;
+  residentialAddress?: string;
   dob?: string;
-  ssn?: string;
-  address?: string;
+  annualIncome?: string;
+  requiresComplianceVerification?: boolean;
+  requiresFinancialEligibility?: boolean;
+  ageVerified18Plus?: boolean;
+  hasComplianceAddress?: boolean;
+  hasFinancialEligibility?: boolean;
+  privacyAcceptedAt?: string;
+  onboardingCompleted?: boolean;
+  onboardingCompletedAt?: string;
+  accountPreferences?: AccountPreferences;
+  profileCompletionPct?: number;
+  // Eligibility & simulated balance status
   isInvestorRegistered?: boolean;
   investorStatus?: 'pending' | 'approved' | 'rejected';
   balance?: number;
   upgradeStatus?: 'none' | 'pending' | 'upgraded';
-  withdrawalPin?: string;
+}
+
+export interface SimulatedFundingRequest {
+  id: string;
+  userId: string;
+  userEmail: string;
+  displayName: string;
+  amountUsd: number;
+  reason: string;
+  simulated: true;
+  status: 'pending' | 'approved' | 'rejected';
+  adminMessage?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  createdAt: string;
 }
 
 export interface WithdrawalRequest {
@@ -33,7 +65,33 @@ export interface WithdrawalRequest {
   amount: number;
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
-  pinEntered?: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+}
+
+export interface FundingRecord {
+  id: string;
+  userId: string;
+  userEmail: string;
+  displayName?: string;
+  type: 'deposit' | 'crypto_deposit' | 'bonus' | 'settlement' | 'simulated_allocation';
+  asset: string;
+  amountUsd: number;
+  status: 'completed' | 'pending' | 'failed';
+  reference?: string;
+  createdAt: string;
+}
+
+export interface AdminAuditLog {
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  action: string;
+  targetUid?: string;
+  targetEmail?: string;
+  details: string;
+  timestamp: string;
+  outcome?: 'allowed' | 'denied';
 }
 
 export interface Mission {

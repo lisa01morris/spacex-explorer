@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   getMissions, 
-  toggleSaveMission 
+  toggleSaveMissionDb 
 } from '../services/spacexDb';
 import { 
   Mission, 
@@ -52,22 +52,22 @@ export default function MissionsMap({ currentUser, onUpdateUserSession, onShowTo
     return matchesSearch && matchesFilter;
   });
 
-  const handleSaveToggle = (missionId: string) => {
+  const handleSaveToggle = async (missionId: string) => {
     if (!currentUser) {
       onShowToast?.('Please sign in to save space missions.', 'info');
       return;
     }
     try {
-      const updatedUser = toggleSaveMission(currentUser.uid, missionId);
+      const updatedUser = await toggleSaveMissionDb(currentUser.savedMissions || [], missionId);
       onUpdateUserSession?.(updatedUser);
-      
+
       const isSaved = updatedUser.savedMissions.includes(missionId);
       onShowToast?.(
-        isSaved ? 'Mission bookmarked in flight database.' : 'Mission removed from bookmarks.', 
+        isSaved ? 'Mission bookmarked in your account database.' : 'Mission removed from bookmarks.',
         'success'
       );
     } catch (err: any) {
-      onShowToast?.(err.message, 'error');
+      onShowToast?.(err?.message || 'Unable to update bookmarked missions.', 'error');
     }
   };
 

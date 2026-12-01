@@ -1,6 +1,4 @@
 import { Coin, CryptoHoldings, CryptoTransaction, CryptoSystemSettings } from '../types/crypto';
-import { getDbUsers, saveDbUsers, logActivity } from './spacexDb';
-import { fetchTransactionDetails, fetchTransactionReceipt } from './alchemy';
 
 // Local storage keys
 const HOLDINGS_KEY = 'spacex_crypto_holdings_db';
@@ -39,50 +37,14 @@ const DEFAULT_SETTINGS: CryptoSystemSettings = {
   ]
 };
 
-// Seeding holdings helper
-const getInitialHoldings = (userId: string): CryptoHoldings => {
-  if (userId === 'spacex-admin-uid-001') {
-    return { 'BTC': 2.5, 'ETH': 15.0, 'USDT': 10000 };
-  } else if (userId === 'spacex-user-uid-002') {
-    return { 'ETH': 4.2, 'SOL': 25.0, 'USDC': 2500 };
-  }
+// Seeding holdings helper — strictly $0.00 / empty starting holdings for all users
+const getInitialHoldings = (_userId: string): CryptoHoldings => {
   return {};
 };
 
-// Seed Transactions with real-looking timestamps
+// No fake pre-seeded deposits or transactions
 const getInitialTransactions = (): CryptoTransaction[] => {
-  return [
-    {
-      id: 'tx-crypto-001',
-      userId: 'spacex-admin-uid-001',
-      userEmail: 'admin@globalpresses.com',
-      type: 'buy',
-      coinId: 'bitcoin',
-      symbol: 'BTC',
-      amount: 1.5,
-      priceAtTx: 95000.00,
-      valueUsd: 142500.00,
-      feeUsd: 712.50,
-      timestamp: new Date(Date.now() - 3600000 * 24).toISOString(),
-      status: 'completed'
-    },
-    {
-      id: 'tx-crypto-002',
-      userId: 'spacex-user-uid-002',
-      userEmail: 'user@spacex.com',
-      type: 'deposit',
-      coinId: 'ethereum',
-      symbol: 'ETH',
-      amount: 5.0,
-      priceAtTx: 3200.00,
-      valueUsd: 16000.00,
-      feeUsd: 0.00,
-      fromAddress: '0x71C7656EC7ab88b098defB751B7401B5f6d8976F',
-      timestamp: new Date(Date.now() - 3600000 * 8).toISOString(),
-      status: 'completed',
-      hash: '0x38b8C6d09102434E0198de7D3Dbc5b0E9102434Ecff0e68be548480749a2a9df2' // actual simulated formatted hash
-    }
-  ];
+  return [];
 };
 
 // --- CORE ACCESSIBLE GETTERS ---
@@ -112,10 +74,6 @@ export const getAllTransactions = (): CryptoTransaction[] => {
 
 export const getCryptoTransactions = (userId: string): CryptoTransaction[] => {
   return getAllTransactions().filter(tx => tx.userId === userId);
-};
-
-const saveAllTransactions = (txs: CryptoTransaction[]): void => {
-  localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(txs));
 };
 
 export const getPortfolioHoldings = (userId: string): CryptoHoldings => {
@@ -165,38 +123,6 @@ export const isUserFrozen = (userId: string): boolean => {
   return settings.frozenAccounts.includes(userId);
 };
 
-// Helper to deduct or add to user off-chain USD cash balance
-function updateUsdBalance(userId: string, amountDiff: number): number {
-  const db = getDbUsers();
-  const email = Object.keys(db).find(e => db[e].uid === userId);
-  if (!email) {
-    throw new Error('User record not found in system database.');
-  }
-  
-  const user = db[email];
-  const currentBalance = user.balance || 0;
-  const newBalance = currentBalance + amountDiff;
-  
-  if (newBalance < 0) {
-    throw new Error(`Insufficient USD funds. Available balance: $${currentBalance.toLocaleString()}`);
-  }
-  
-  user.balance = Number(newBalance.toFixed(2));
-  saveDbUsers(db);
-  
-  // Sync in active session if it's the current user
-  const currentSession = localStorage.getItem('spacex_current_user');
-  if (currentSession) {
-    const sessionObj = JSON.parse(currentSession);
-    if (sessionObj.uid === userId) {
-      sessionObj.balance = user.balance;
-      localStorage.setItem('spacex_current_user', JSON.stringify(sessionObj));
-    }
-  }
-
-  return user.balance;
-}
-
 // --- Dynamic Ticker / Ticker Sync (CryptoCompare Public API + CoinGecko fallback) ---
 
 export const getCachedLiveCoins = (): Coin[] => {
@@ -204,7 +130,7 @@ export const getCachedLiveCoins = (): Coin[] => {
   if (cached) {
     try {
       return JSON.parse(cached);
-    } catch (e) {
+    } catch {
       // ignore
     }
   }
@@ -279,393 +205,40 @@ export interface ICryptoExchangeService {
 }
 
 class SpaceXExchangeService implements ICryptoExchangeService {
-  async buyAsset(userId: string, symbol: string, usdAmount: number): Promise<CryptoTransaction> {
-    if (isUserFrozen(userId)) {
-      throw new Error('Access Denied: Your account is currently locked by Flight Administrators.');
-    }
-
-    const liveCoins = getLiveCoins();
-    const coin = liveCoins.find(c => c.symbol === symbol);
-    if (!coin) {
-      throw new Error(`Asset ${symbol} is not currently supported or is suspended.`);
-    }
-
-    const settings = getCryptoSettings();
-    const feeRate = settings.fees.buyFeePct / 100;
-    const totalFee = usdAmount * feeRate;
-    const netUsd = usdAmount - totalFee;
-    
-    const amountToBuy = netUsd / coin.price;
-    if (amountToBuy <= 0) {
-      throw new Error('Purchase value too low to cover minimum brokerage fee.');
-    }
-
-    // Deduct USD cash
-    updateUsdBalance(userId, -usdAmount);
-
-    // Credit crypto holdings
-    const holdings = getPortfolioHoldings(userId);
-    holdings[symbol] = (holdings[symbol] || 0) + amountToBuy;
-    savePortfolioHoldings(userId, holdings);
-
-    // Record Transaction
-    const db = getDbUsers();
-    const email = Object.keys(db).find(e => db[e].uid === userId) || 'unknown@spacex.com';
-    
-    const newTx: CryptoTransaction = {
-      id: 'tx-crypto-' + Math.random().toString(36).substring(2, 9),
-      userId,
-      userEmail: email,
-      type: 'buy',
-      coinId: coin.id,
-      symbol,
-      amount: Number(amountToBuy.toFixed(8)),
-      priceAtTx: coin.price,
-      valueUsd: usdAmount,
-      feeUsd: totalFee,
-      timestamp: new Date().toISOString(),
-      status: 'completed'
-    };
-
-    const txs = getAllTransactions();
-    txs.unshift(newTx);
-    saveAllTransactions(txs);
-
-    logActivity(userId, email, 'Crypto Purchase', `Bought ${newTx.amount.toFixed(6)} ${symbol} for $${usdAmount.toLocaleString()} USD`);
-    return newTx;
+  async buyAsset(_userId: string, _symbol: string, _usdAmount: number): Promise<CryptoTransaction> {
+    throw new Error('Live crypto trading is disabled in this educational/demo release.');
   }
 
-  async sellAsset(userId: string, symbol: string, coinAmount: number): Promise<CryptoTransaction> {
-    if (isUserFrozen(userId)) {
-      throw new Error('Access Denied: Your account is currently locked by Flight Administrators.');
-    }
-
-    const liveCoins = getLiveCoins();
-    const coin = liveCoins.find(c => c.symbol === symbol);
-    if (!coin) {
-      throw new Error(`Asset ${symbol} is not currently supported or is suspended.`);
-    }
-
-    const holdings = getPortfolioHoldings(userId);
-    const availableCrypto = holdings[symbol] || 0;
-    if (availableCrypto < coinAmount) {
-      throw new Error(`Insufficient ${symbol} holdings. Available: ${availableCrypto.toFixed(6)}`);
-    }
-
-    const settings = getCryptoSettings();
-    const rawUsd = coinAmount * coin.price;
-    const feeRate = settings.fees.sellFeePct / 100;
-    const totalFee = rawUsd * feeRate;
-    const netUsd = rawUsd - totalFee;
-
-    // Deduct Crypto
-    holdings[symbol] = availableCrypto - coinAmount;
-    if (holdings[symbol] <= 0) delete holdings[symbol];
-    savePortfolioHoldings(userId, holdings);
-
-    // Credit USD cash
-    updateUsdBalance(userId, netUsd);
-
-    // Record Transaction
-    const db = getDbUsers();
-    const email = Object.keys(db).find(e => db[e].uid === userId) || 'unknown@spacex.com';
-
-    const newTx: CryptoTransaction = {
-      id: 'tx-crypto-' + Math.random().toString(36).substring(2, 9),
-      userId,
-      userEmail: email,
-      type: 'sell',
-      coinId: coin.id,
-      symbol,
-      amount: coinAmount,
-      priceAtTx: coin.price,
-      valueUsd: rawUsd,
-      feeUsd: totalFee,
-      timestamp: new Date().toISOString(),
-      status: 'completed'
-    };
-
-    const txs = getAllTransactions();
-    txs.unshift(newTx);
-    saveAllTransactions(txs);
-
-    logActivity(userId, email, 'Crypto Liquidated', `Sold ${coinAmount} ${symbol} for $${netUsd.toLocaleString()} USD (Net)`);
-    return newTx;
+  async sellAsset(_userId: string, _symbol: string, _coinAmount: number): Promise<CryptoTransaction> {
+    throw new Error('Live crypto trading is disabled in this educational/demo release.');
   }
 
   async depositAsset(
-    userId: string, 
-    symbol: string, 
-    coinAmount: number, 
-    txHash: string,
-    fromAddress: string
+    _userId: string,
+    _symbol: string,
+    _coinAmount: number,
+    _txHash: string,
+    _fromAddress: string
   ): Promise<CryptoTransaction> {
-    if (isUserFrozen(userId)) {
-      throw new Error('Access Denied: Your account is locked by administrators.');
-    }
-
-    const liveCoins = getLiveCoins();
-    const coin = liveCoins.find(c => c.symbol === symbol);
-    if (!coin) {
-      throw new Error(`Asset ${symbol} is suspended or not supported.`);
-    }
-
-    if (!txHash || !txHash.startsWith('0x') || txHash.length !== 66) {
-      throw new Error('Invalid on-chain transaction hash format. Must be a 66-character hex string starting with 0x.');
-    }
-
-    // Determine target on-chain network based on token specs
-    const network = symbol === 'MATIC' ? 'polygon' : 'ethereum';
-    
-    // 1. Fetch receipt from Alchemy
-    const receipt = await fetchTransactionReceipt(txHash, network);
-    if (!receipt) {
-      throw new Error(`On-chain transaction hash not found yet. Ensure you are looking up a real completed transaction on the ${network} mainnet.`);
-    }
-
-    if (receipt.status !== '0x1') {
-      throw new Error('Deposit verification rejected: The transaction has failed status on-chain.');
-    }
-
-    // 2. Fetch details from Alchemy
-    const txDetails = await fetchTransactionDetails(txHash, network);
-    if (!txDetails) {
-      throw new Error('Transaction details could not be retrieved from the Alchemy gateway.');
-    }
-
-    // 3. Verify sender address
-    if (fromAddress && txDetails.from.toLowerCase() !== fromAddress.toLowerCase()) {
-      throw new Error(`On-chain sender (${txDetails.from.slice(0, 10)}...) does not match your active connected wallet address (${fromAddress.slice(0, 10)}...).`);
-    }
-
-    // 4. Verify recipient and deposit value
-    let onChainValue = 0;
-    if (symbol === 'ETH' || (symbol === 'MATIC' && network === 'polygon')) {
-      const recipient = txDetails.to?.toLowerCase();
-      if (recipient !== SPACEX_DEPOSIT_ADDRESS) {
-        throw new Error(`On-chain deposit recipient (${recipient}) does not match our SpaceX Hub Deposit address (${SPACEX_DEPOSIT_ADDRESS}).`);
-      }
-      onChainValue = Number(BigInt(txDetails.value)) / 1e18;
-    } else {
-      // ERC-20 tokens checking
-      const contractAddress = coin.address?.toLowerCase();
-      if (!contractAddress) {
-        throw new Error(`EVM Contract address is not declared for token ${symbol}.`);
-      }
-
-      if (txDetails.to?.toLowerCase() !== contractAddress) {
-        throw new Error(`On-chain transaction recipient (${txDetails.to}) is not the ERC20 contract for ${symbol} (${contractAddress}).`);
-      }
-
-      const input = txDetails.input || '';
-      if (!input.toLowerCase().startsWith('0xa9059cbb')) {
-        throw new Error('On-chain transaction payload is not a valid ERC20 transfer(address,uint256) invocation.');
-      }
-
-      // Parse parameters (Recipient address is padded to 32 bytes)
-      const parsedRecipient = '0x' + input.slice(34, 74).toLowerCase();
-      if (parsedRecipient !== SPACEX_DEPOSIT_ADDRESS) {
-        throw new Error(`On-chain ERC20 recipient (${parsedRecipient}) does not match our SpaceX Hub Deposit Address (${SPACEX_DEPOSIT_ADDRESS}).`);
-      }
-
-      const amountHex = input.slice(74, 138);
-      const rawAmount = BigInt('0x' + amountHex);
-      const decimals = symbol === 'USDT' || symbol === 'USDC' ? 6 : 18;
-      onChainValue = Number(rawAmount) / Math.pow(10, decimals);
-    }
-
-    // Allow tiny variations in floating points (e.g. 1%)
-    const deviation = Math.abs(onChainValue - coinAmount) / coinAmount;
-    if (deviation > 0.05) {
-      throw new Error(`Deposited amount verified on-chain (${onChainValue.toFixed(4)}) does not match your entered quantity (${coinAmount.toFixed(4)}).`);
-    }
-
-    // Check for double spending
-    const transactions = getAllTransactions();
-    const isDoubleSpend = transactions.some(t => t.hash?.toLowerCase() === txHash.toLowerCase() && t.type === 'deposit');
-    if (isDoubleSpend) {
-      throw new Error('This transaction hash has already been credited to a SpaceX portfolio ledger.');
-    }
-
-    // Credit holdings
-    const holdings = getPortfolioHoldings(userId);
-    holdings[symbol] = (holdings[symbol] || 0) + coinAmount;
-    savePortfolioHoldings(userId, holdings);
-
-    const db = getDbUsers();
-    const email = Object.keys(db).find(e => db[e].uid === userId) || 'unknown@spacex.com';
-
-    const newTx: CryptoTransaction = {
-      id: 'tx-crypto-' + Math.random().toString(36).substring(2, 9),
-      userId,
-      userEmail: email,
-      type: 'deposit',
-      coinId: coin.id,
-      symbol,
-      amount: coinAmount,
-      priceAtTx: coin.price,
-      valueUsd: coinAmount * coin.price,
-      feeUsd: 0,
-      fromAddress: txDetails.from,
-      timestamp: new Date().toISOString(),
-      status: 'completed',
-      hash: txHash
-    };
-
-    const txs = getAllTransactions();
-    txs.unshift(newTx);
-    saveAllTransactions(txs);
-
-    logActivity(userId, email, 'Crypto Deposited', `Received verified on-chain deposit of ${coinAmount} ${symbol} (Tx: ${txHash})`);
-    return newTx;
+    throw new Error('Real-money and on-chain deposits are disabled in this educational/demo release.');
   }
 
   async withdrawAsset(
-    userId: string, 
-    symbol: string, 
-    coinAmount: number, 
-    toAddress: string
+    _userId: string,
+    _symbol: string,
+    _coinAmount: number,
+    _toAddress: string
   ): Promise<CryptoTransaction> {
-    if (isUserFrozen(userId)) {
-      throw new Error('Access Denied: Your account is locked by administrators.');
-    }
-
-    const liveCoins = getLiveCoins();
-    const coin = liveCoins.find(c => c.symbol === symbol);
-    if (!coin) {
-      throw new Error(`Asset ${symbol} is suspended or not supported.`);
-    }
-
-    const holdings = getPortfolioHoldings(userId);
-    const availableCrypto = holdings[symbol] || 0;
-    if (availableCrypto < coinAmount) {
-      throw new Error(`Insufficient ${symbol} holdings for withdrawal. Available: ${availableCrypto.toFixed(6)}`);
-    }
-
-    // Deduct holdings
-    holdings[symbol] = availableCrypto - coinAmount;
-    if (holdings[symbol] <= 0) delete holdings[symbol];
-    savePortfolioHoldings(userId, holdings);
-
-    const db = getDbUsers();
-    const email = Object.keys(db).find(e => db[e].uid === userId) || 'unknown@spacex.com';
-
-    const settings = getCryptoSettings();
-    const rawUsd = coinAmount * coin.price;
-    const feeRate = settings.fees.withdrawalFeePct / 100;
-    const feeCrypto = coinAmount * feeRate;
-    const netCoinAmount = coinAmount - feeCrypto;
-
-    const newTx: CryptoTransaction = {
-      id: 'tx-crypto-' + Math.random().toString(36).substring(2, 9),
-      userId,
-      userEmail: email,
-      type: 'withdraw',
-      coinId: coin.id,
-      symbol,
-      amount: netCoinAmount,
-      priceAtTx: coin.price,
-      valueUsd: netCoinAmount * coin.price,
-      feeUsd: feeCrypto * coin.price,
-      toAddress,
-      timestamp: new Date().toISOString(),
-      status: 'pending' // No hash is returned until administrators verify and broadcast it on-chain
-    };
-
-    const txs = getAllTransactions();
-    txs.unshift(newTx);
-    saveAllTransactions(txs);
-
-    logActivity(userId, email, 'Crypto Withdrawal Queued', `Requested withdrawal of ${coinAmount} ${symbol} to on-chain address ${toAddress}`);
-    return newTx;
+    throw new Error('Real-money and on-chain withdrawals are disabled in this educational/demo release.');
   }
 
   async transferAsset(
-    userId: string, 
-    symbol: string, 
-    coinAmount: number, 
-    recipient: string
+    _userId: string,
+    _symbol: string,
+    _coinAmount: number,
+    _recipient: string
   ): Promise<CryptoTransaction> {
-    if (isUserFrozen(userId)) {
-      throw new Error('Access Denied: Your account is locked by administrators.');
-    }
-
-    const liveCoins = getLiveCoins();
-    const coin = liveCoins.find(c => c.symbol === symbol);
-    if (!coin) {
-      throw new Error(`Asset ${symbol} is suspended or not supported.`);
-    }
-
-    const holdings = getPortfolioHoldings(userId);
-    const availableCrypto = holdings[symbol] || 0;
-    if (availableCrypto < coinAmount) {
-      throw new Error(`Insufficient ${symbol} holdings for transfer. Available: ${availableCrypto.toFixed(6)}`);
-    }
-
-    const settings = getCryptoSettings();
-    const feeRate = settings.fees.transferFeePct / 100;
-    const feeCrypto = coinAmount * feeRate;
-    const netAmount = coinAmount - feeCrypto;
-
-    // Deduct sender holdings
-    holdings[symbol] = availableCrypto - coinAmount;
-    if (holdings[symbol] <= 0) delete holdings[symbol];
-    savePortfolioHoldings(userId, holdings);
-
-    const db = getDbUsers();
-    const senderEmail = Object.keys(db).find(e => db[e].uid === userId) || 'unknown@spacex.com';
-
-    let resolvedRecipientText = recipient;
-    let status: 'completed' | 'pending' = 'completed';
-
-    // Check if it's an email inside SpaceX platform
-    if (recipient.includes('@')) {
-      const targetEmail = recipient.toLowerCase().trim();
-      const recipientUser = db[targetEmail];
-      if (recipientUser) {
-        // Credit recipient holdings
-        const recipientHoldings = getPortfolioHoldings(recipientUser.uid);
-        recipientHoldings[symbol] = (recipientHoldings[symbol] || 0) + netAmount;
-        savePortfolioHoldings(recipientUser.uid, recipientHoldings);
-        resolvedRecipientText = recipientUser.displayName + ` (${recipientUser.email})`;
-        
-        // Write log for recipient
-        logActivity(
-          recipientUser.uid, 
-          recipientUser.email, 
-          'Crypto Received', 
-          `Received internal transfer of ${netAmount.toFixed(6)} ${symbol} from ${senderEmail}`
-        );
-      } else {
-        throw new Error(`Recipient email ${recipient} is not registered on the SpaceX Platform.`);
-      }
-    } else {
-      // External transfers require on-chain administration payouts
-      status = 'pending';
-    }
-
-    const newTx: CryptoTransaction = {
-      id: 'tx-crypto-' + Math.random().toString(36).substring(2, 9),
-      userId,
-      userEmail: senderEmail,
-      type: 'transfer',
-      coinId: coin.id,
-      symbol,
-      amount: coinAmount,
-      priceAtTx: coin.price,
-      valueUsd: coinAmount * coin.price,
-      feeUsd: feeCrypto * coin.price,
-      toAddress: recipient,
-      timestamp: new Date().toISOString(),
-      status
-    };
-
-    const txs = getAllTransactions();
-    txs.unshift(newTx);
-    saveAllTransactions(txs);
-
-    logActivity(userId, senderEmail, 'Crypto Transferred', `Transferred ${coinAmount} ${symbol} to ${resolvedRecipientText}`);
-    return newTx;
+    throw new Error('Real-money asset transfers are disabled in this educational/demo release.');
   }
 }
 

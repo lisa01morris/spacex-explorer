@@ -1,134 +1,169 @@
-import React, { useState } from 'react';
-import { 
-  getMissions, 
-  saveMissions, 
-  getTestimonials, 
-  saveTestimonials, 
-  getNews, 
-  saveNews, 
-  getGallery, 
-  saveGallery, 
-  getDbUsers, 
-  saveDbUsers, 
-  getSubscribers, 
-  getLogs, 
-  logActivity,
-  updateInvestorStatusDb,
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  getMissions,
+  saveMissions,
+  getTestimonials,
+  saveTestimonials,
+  getNews,
+  saveNews,
+  getGallery,
+  saveGallery,
+  getSubscribers,
   getSocialSettingsDb,
   saveSocialSettingsDb,
-  getWithdrawalsDb,
-  updateUserBalanceDb,
-  updateUserUpgradeStatusDb,
-  processWithdrawalDb
+  processSimulatedFundingRequestDb,
+  updatePermittedUserProfileDb,
+  recordActivityDb
 } from '../services/spacexDb';
-import { 
-  Mission, 
-  Testimonial, 
-  SpaceNews, 
-  GalleryItem, 
-  SpaceXUser 
+import {
+  Mission,
+  Testimonial,
+  SpaceNews,
+  GalleryItem,
+  SpaceXUser,
+  AccountPreferences,
+  WithdrawalRequest,
+  FundingRecord,
+  SimulatedFundingRequest,
+  AdminAuditLog,
+  ActivityLog
 } from '../types/spacex';
-import { 
-  Users, 
-  FolderGit, 
-  Sparkles, 
-  Mail, 
-  FileText, 
-  Plus, 
-  Trash2, 
-  Edit, 
-  UserX, 
-  Check, 
-  X, 
-  Send, 
+import {
+  Users,
+  FolderGit,
+  Mail,
+  FileText,
+  Plus,
+  Trash2,
+  Edit,
+  Check,
+  X,
+  Send,
   AlertTriangle,
   FileSpreadsheet,
   Terminal,
   Activity,
   Coins,
-  Share2
+  Share2,
+  Search,
+  Eye,
+  ShieldCheck,
+  RefreshCw,
+  UserPlus,
+  ShieldAlert,
+  Percent
 } from 'lucide-react';
 import {
   getCryptoSettings,
   saveCryptoSettings,
-  getAllTransactions,
-  getPortfolioHoldings,
-  savePortfolioHoldings,
   SUPPORTED_COINS
 } from '../services/cryptoTrading';
-import { CryptoSystemSettings, CryptoTransaction } from '../types/crypto';
-import { Lock, Unlock, ShieldAlert, Percent } from 'lucide-react';
-import { checkTransactionStatus } from '../services/alchemy';
+import { CryptoSystemSettings } from '../types/crypto';
+import { getCurrentFirebaseToken } from '../firebase';
 
-interface InvestorRowProps {
+interface VerificationRowProps {
   key?: string;
   user: SpaceXUser;
-  currentUser: SpaceXUser;
-  onUpdateStatus: (email: string, status: 'approved' | 'rejected') => void;
-  onShowToast: (message: string, type: 'success' | 'error' | 'info') => void;
+  onInspect: (user: SpaceXUser) => void;
+  onUpdateStatus: (uid: string, email: string, status: 'approved' | 'rejected') => void;
 }
 
-function InvestorRow({ user, currentUser, onUpdateStatus, onShowToast }: InvestorRowProps) {
-  const [ssnVisible, setSsnVisible] = useState(false);
+function VerificationRow({ user, onInspect, onUpdateStatus }: VerificationRowProps) {
   return (
     <div className="bg-slate-950/40 border border-slate-850 p-5 rounded-xl flex flex-col lg:flex-row justify-between gap-6 items-start lg:items-center">
       <div className="flex-1 grid grid-cols-1 md:grid-cols-12 gap-4 items-start w-full">
-        
         {/* User Column */}
-        <div className="md:col-span-3 flex items-start gap-3">
-          <img src={user.photoURL} alt="" className="w-8 h-8 rounded-full bg-slate-950 border border-slate-800 mt-0.5 shrink-0" referrerPolicy="no-referrer" />
+        <div className="md:col-span-4 flex items-start gap-3">
+          <img
+            src={user.photoURL || ''}
+            alt=""
+            className="w-8 h-8 rounded-full bg-slate-950 border border-slate-800 mt-0.5 shrink-0"
+            referrerPolicy="no-referrer"
+          />
           <div className="min-w-0">
             <p className="font-bold text-slate-200 text-xs truncate">{user.displayName}</p>
             <p className="text-[10px] text-slate-500 font-mono truncate">{user.email}</p>
-            <div className="mt-1.5">
-              <span className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase border ${
-                user.investorStatus === 'approved' 
-                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' 
-                  : user.investorStatus === 'rejected'
-                  ? 'bg-red-500/10 text-red-400 border-red-500/20'
-                  : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
-              }`}>
-                {user.investorStatus || 'pending'}
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              <span
+                className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase border ${
+                  user.investorStatus === 'approved'
+                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                    : user.investorStatus === 'rejected'
+                    ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                    : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                }`}
+              >
+                {user.investorStatus || 'pending review'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase border ${
+                  user.onboardingCompleted
+                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                }`}
+              >
+                {user.onboardingCompleted ? 'Onboarded' : 'Incomplete'}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Personal Details Column */}
+        {/* Eligibility Column */}
         <div className="md:col-span-4 text-xs font-mono">
-          <span className="text-[9px] text-slate-500 font-bold uppercase block mb-1 font-mono">PERSONAL DETAILS</span>
-          <p className="text-slate-300 font-semibold font-sans">{user.firstName} {user.secondName ? user.secondName + ' ' : ''}{user.lastName}</p>
-          <p className="text-[10px] text-slate-400 mt-1">DOB: <span className="text-slate-200">{user.dob}</span></p>
-          <div className="text-[10px] text-slate-400 mt-1 flex items-center gap-1 flex-wrap">
-            <span>SSN:</span>
-            <span className="text-slate-200 tracking-wider font-bold">
-              {ssnVisible ? user.ssn : '***-**-****'}
+          <span className="text-[9px] text-slate-500 font-bold uppercase block mb-1 font-mono">
+            ELIGIBILITY &amp; ONBOARDING
+          </span>
+          <p className="text-slate-300 font-semibold font-sans">
+            Country: <span className="text-white">{user.country || 'Not provided'}</span>
+          </p>
+          <p className="text-[10px] text-slate-400 mt-1">
+            18+ Age Verified:{' '}
+            <span className={user.ageVerified18Plus ? 'text-emerald-400 font-bold' : 'text-amber-400'}>
+              {user.ageVerified18Plus ? 'Yes (Encrypted DOB)' : 'Pending'}
             </span>
-            <button 
-              type="button"
-              onClick={() => setSsnVisible(!ssnVisible)} 
-              className="text-[9px] text-orange-400 hover:underline hover:text-orange-300 ml-1 font-mono focus:outline-none"
-            >
-              [{ssnVisible ? 'Hide' : 'Reveal'}]
-            </button>
-          </div>
+          </p>
+          <p className="text-[10px] text-slate-400 mt-1">
+            Privacy Consent:{' '}
+            <span className="text-slate-200">
+              {user.privacyAcceptedAt ? new Date(user.privacyAcceptedAt).toLocaleDateString() : 'Pending'}
+            </span>
+          </p>
         </div>
 
-        {/* Financials Column */}
-        <div className="md:col-span-5 text-xs font-mono">
-          <span className="text-[9px] text-slate-500 font-bold uppercase block mb-1 font-mono">FINANCIALS & ADDRESS</span>
-          <p className="text-emerald-400 font-bold font-mono">Annual Income: <span className="text-emerald-400">${Number(user.annualIncome) ? Number(user.annualIncome).toLocaleString() : user.annualIncome}</span></p>
-          <p className="text-[10px] text-slate-400 mt-1 leading-snug">Address: <span className="text-slate-200 font-sans">{user.address}</span></p>
+        {/* Restricted Compliance Indicators Column */}
+        <div className="md:col-span-4 text-xs font-mono">
+          <span className="text-[9px] text-slate-500 font-bold uppercase block mb-1 font-mono">
+            ENCRYPTED PII INDICATORS
+          </span>
+          <p className="text-[10px] text-slate-300">
+            Compliance Address:{' '}
+            <span className="text-slate-200">
+              {user.hasComplianceAddress || user.requiresComplianceVerification ? 'Encrypted (Inspect)' : 'Not Required'}
+            </span>
+          </p>
+          <p className="text-[10px] text-slate-300 mt-1">
+            Financial Eligibility:{' '}
+            <span className="text-emerald-400">
+              {user.hasFinancialEligibility || user.requiresFinancialEligibility ? 'Encrypted (Inspect)' : 'Not Required'}
+            </span>
+          </p>
         </div>
-
       </div>
 
       {/* Control Buttons */}
-      <div className="flex gap-2 shrink-0 self-end lg:self-center">
+      <div className="flex flex-wrap gap-2 shrink-0 self-end lg:self-center">
         <button
           type="button"
-          onClick={() => onUpdateStatus(user.email, 'approved')}
-          className="px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 rounded-lg text-[10px] font-mono font-bold flex items-center gap-1 transition-all"
+          onClick={() => onInspect(user)}
+          className="px-3 py-1.5 bg-slate-950 border border-slate-800 hover:border-orange-500/40 text-slate-200 rounded-lg text-[10px] font-mono font-bold flex items-center gap-1 transition-all"
+        >
+          <Eye className="w-3.5 h-3.5" />
+          Inspect Full Profile
+        </button>
+        <button
+          type="button"
+          onClick={() => onUpdateStatus(user.uid, user.email, 'approved')}
+          className="px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 rounded-lg text-[10px] font-mono font-bold flex items-center gap-1 transition-all disabled:opacity-40"
           disabled={user.investorStatus === 'approved'}
         >
           <Check className="w-3.5 h-3.5" />
@@ -136,8 +171,8 @@ function InvestorRow({ user, currentUser, onUpdateStatus, onShowToast }: Investo
         </button>
         <button
           type="button"
-          onClick={() => onUpdateStatus(user.email, 'rejected')}
-          className="px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-lg text-[10px] font-mono font-bold flex items-center gap-1 transition-all"
+          onClick={() => onUpdateStatus(user.uid, user.email, 'rejected')}
+          className="px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-lg text-[10px] font-mono font-bold flex items-center gap-1 transition-all disabled:opacity-40"
           disabled={user.investorStatus === 'rejected'}
         >
           <X className="w-3.5 h-3.5" />
@@ -154,20 +189,66 @@ interface AdminPanelProps {
 }
 
 export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps) {
+  // Defense-in-depth authorization guard
+  if (currentUser.role !== 'super_admin') {
+    return (
+      <div className="bg-slate-900/40 border border-red-500/30 rounded-2xl p-8 text-center">
+        <ShieldAlert className="w-10 h-10 text-red-400 mx-auto mb-3" />
+        <h2 className="text-lg font-bold text-white">Access Denied — Super Admin Privileges Required</h2>
+        <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
+          Your authenticated session holds role <span className="font-mono text-orange-400">{currentUser.role}</span>. Only verified Firebase <span className="font-mono text-red-400">super_admin</span> claims can access the Director Console.
+        </p>
+      </div>
+    );
+  }
+
   // Database states
   const [activeTab, setActiveTab] = useState<'users' | 'investors' | 'missions' | 'news' | 'testimonials' | 'newsletter' | 'logs' | 'financials' | 'socials' | 'crypto'>('users');
   
-  // Dynamic fetches
-  const [dbUsers, setDbUsers] = useState<Record<string, SpaceXUser>>(getDbUsers() as Record<string, SpaceXUser>);
+  // Authoritative backend sync state
+  const [backendSynced, setBackendSynced] = useState(false);
+  const [backendNotice, setBackendNotice] = useState<string | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(false);
+
+  // Strictly centralized persistent Firebase records (never seeded from localStorage)
+  const [dbUsers, setDbUsers] = useState<Record<string, SpaceXUser>>({});
   const [missions, setMissions] = useState<Mission[]>(getMissions());
   const [news, setNews] = useState<SpaceNews[]>(getNews());
-  const [testimonials, setTestimonials] = useState<Testimonial[]>(getTestimonials());
-  const [subscribers, setSubscribers] = useState(getSubscribers());
-  const [logs, setLogs] = useState(getLogs());
+  const [testimonials] = useState<Testimonial[]>(getTestimonials());
+  const [subscribers] = useState(getSubscribers());
+  const [logs, setLogs] = useState<ActivityLog[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLog[]>([]);
+  const [fundingRecords, setFundingRecords] = useState<FundingRecord[]>([]);
+  const [fundingRequests, setFundingRequests] = useState<SimulatedFundingRequest[]>([]);
+  const [portfolioOversight, setPortfolioOversight] = useState<Array<Record<string, any>>>([]);
+  const [fundingDecisionNotes, setFundingDecisionNotes] = useState<Record<string, string>>({});
+  const [processingFundingId, setProcessingFundingId] = useState<string | null>(null);
 
-  // Crypto admin states
+  // User search & inspection state
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+  const [inspectedUser, setInspectedUser] = useState<{
+    user: SpaceXUser;
+    fundingRecords: FundingRecord[];
+    fundingRequests: SimulatedFundingRequest[];
+    withdrawals: WithdrawalRequest[];
+    portfolio: Record<string, any>[];
+    activityLogs: ActivityLog[];
+  } | null>(null);
+  const [editingProfile, setEditingProfile] = useState<{
+    displayName: string;
+    country: string;
+    investorStatus: 'pending' | 'approved' | 'rejected' | '';
+    upgradeStatus: 'none' | 'pending' | 'upgraded';
+    focusArea: AccountPreferences['focusArea'];
+    experienceLevel: AccountPreferences['experienceLevel'];
+    onboardingCompleted: boolean;
+  } | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [grantAdminEmail, setGrantAdminEmail] = useState('');
+  const [logsFilter, setLogsFilter] = useState<'all' | 'audit' | 'activity'>('all');
+
+  // Crypto admin states (UI preferences & announcements — no local user ledgers)
   const [cryptoSettings, setCryptoSettings] = useState<CryptoSystemSettings>(getCryptoSettings());
-  const [cryptoTransactions, setCryptoTransactions] = useState<CryptoTransaction[]>(getAllTransactions());
   const [newAnnouncementText, setNewAnnouncementText] = useState('');
   const [cryptoBuyFee, setCryptoBuyFee] = useState(getCryptoSettings().fees.buyFeePct.toString());
   const [cryptoSellFee, setCryptoSellFee] = useState(getCryptoSettings().fees.sellFeePct.toString());
@@ -175,10 +256,9 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
   const [cryptoWithdrawalFee, setCryptoWithdrawalFee] = useState(getCryptoSettings().fees.withdrawalFeePct.toString());
 
   // Financial and social settings states
-  const [withdrawals, setWithdrawals] = useState(getWithdrawalsDb());
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRequest[]>([]);
   const [socialTelegram, setSocialTelegram] = useState<string>(getSocialSettingsDb().telegram);
   const [socialWhatsapp, setSocialWhatsapp] = useState<string>(getSocialSettingsDb().whatsapp);
-  const [userBalancesInput, setUserBalancesInput] = useState<Record<string, string>>({});
 
   // Newsletter form
   const [newsletterSubject, setNewsletterSubject] = useState('');
@@ -202,35 +282,349 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
     longitude: -97.1555
   });
 
-  // Analytics computed metrics
-  const totalUsers = Object.keys(dbUsers).length;
-  const suspendedUsers = (Object.values(dbUsers) as SpaceXUser[]).filter(u => u.status === 'suspended').length;
+  // Load authoritative overview strictly from verified backend endpoint
+  const fetchBackendOverview = async () => {
+    setLoadingOverview(true);
+    try {
+      const token = await getCurrentFirebaseToken(false);
+      if (!token) {
+        setBackendSynced(false);
+        setBackendNotice('No active Firebase ID token found. Sign in again to authenticate backend admin API requests.');
+        return;
+      }
+
+      const res = await fetch('/api/admin/overview', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        setBackendSynced(false);
+        setBackendNotice(
+          'Centralized backend admin API returned a non-JSON response. Ensure Express API routes (/api/*) and Firebase Admin SDK are active.'
+        );
+        return;
+      }
+
+      if (res.ok) {
+        const data = await res.json();
+        const userRecordMap: Record<string, SpaceXUser> = {};
+        for (const u of data.users || []) {
+          const key = (u.email || u.uid).toLowerCase();
+          userRecordMap[key] = u;
+        }
+        setDbUsers(userRecordMap);
+        setWithdrawals(Array.isArray(data.withdrawals) ? data.withdrawals : []);
+        setFundingRecords(Array.isArray(data.fundingRecords) ? data.fundingRecords : []);
+        setFundingRequests(Array.isArray(data.fundingRequests) ? data.fundingRequests : []);
+        setPortfolioOversight(Array.isArray(data.portfolioOversight) ? data.portfolioOversight : []);
+        setLogs(Array.isArray(data.activityLogs) ? data.activityLogs : []);
+        setAuditLogs(Array.isArray(data.auditLogs) ? data.auditLogs : []);
+        setBackendSynced(true);
+        setBackendNotice(null);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setBackendSynced(false);
+        if (res.status === 503) {
+          setBackendNotice(
+            'Server Firebase Admin SDK credentials are not configured (FIREBASE_SERVICE_ACCOUNT_KEY). Configure server credentials to view centralized Firestore user records.'
+          );
+        } else {
+          setBackendNotice(errData.error || `Backend rejected administrator request (${res.status}).`);
+        }
+      }
+    } catch {
+      setBackendSynced(false);
+      setBackendNotice('Centralized backend API is unreachable. No local fallback user records will be fabricated.');
+    } finally {
+      setLoadingOverview(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchBackendOverview();
+  }, [currentUser.uid]);
+
+  // Analytics computed metrics (strictly from real Firebase backend records)
+  const userList = useMemo(() => Object.values(dbUsers) as SpaceXUser[], [dbUsers]);
+  const totalUsers = userList.length;
+  const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const newRegistrations = useMemo(
+    () => userList.filter((u) => {
+      const t = Date.parse(u.createdAt || '');
+      return !Number.isNaN(t) && t >= sevenDaysAgo;
+    }),
+    [userList]
+  );
+  const filteredUsers = useMemo(() => {
+    const q = userSearchQuery.trim().toLowerCase();
+    if (!q) return userList;
+    return userList.filter((u) =>
+      (u.email || '').toLowerCase().includes(q) ||
+      (u.displayName || '').toLowerCase().includes(q) ||
+      (u.legalName || '').toLowerCase().includes(q) ||
+      (u.country || '').toLowerCase().includes(q) ||
+      (u.uid || '').toLowerCase().includes(q) ||
+      (u.role || '').toLowerCase().includes(q) ||
+      (u.status || '').toLowerCase().includes(q)
+    );
+  }, [userList, userSearchQuery]);
+
+  const portfolioOversightByUser = useMemo(() => {
+    const map: Record<string, Array<{ symbol: string; amount: number }>> = {};
+    for (const row of portfolioOversight) {
+      const uid = String(row.userId || '');
+      if (!uid) continue;
+      const symbol = String(row.symbol || row.asset || row.id || 'SIM').toUpperCase();
+      const amount = Number(row.amount ?? row.quantity ?? row.balance ?? 0);
+      if (!map[uid]) map[uid] = [];
+      map[uid].push({ symbol, amount });
+    }
+    return map;
+  }, [portfolioOversight]);
+
+  const verificationQueueUsers = useMemo(
+    () => userList.filter((u) => Boolean(u.isInvestorRegistered || u.onboardingCompleted)),
+    [userList]
+  );
+
+  const suspendedUsers = userList.filter(u => u.status === 'suspended').length;
+  const onboardedUsers = userList.filter(u => Boolean(u.onboardingCompleted)).length;
+  const pendingFundingRequests = fundingRequests.filter(r => r.status === 'pending').length;
   const completedMissions = missions.filter(m => m.status === 'completed').length;
   const upcomingMissions = missions.filter(m => m.status === 'upcoming').length;
 
-  // --- FINANCIAL & SOCIAL HANDLERS ---
-  const handleUpdateBalance = (email: string) => {
-    const val = userBalancesInput[email];
-    if (val === undefined || isNaN(Number(val)) || Number(val) < 0) {
-      onShowToast('Please specify a valid positive numerical balance amount.', 'error');
+  const combinedFundingRecords: FundingRecord[] = useMemo(
+    () => [...fundingRecords].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))),
+    [fundingRecords]
+  );
+
+  const initProfileEditorState = (u: SpaceXUser) => ({
+    displayName: u.displayName || '',
+    country: u.country || '',
+    investorStatus: (u.investorStatus || '') as 'pending' | 'approved' | 'rejected' | '',
+    upgradeStatus: (u.upgradeStatus || 'none') as 'none' | 'pending' | 'upgraded',
+    focusArea: (u.accountPreferences?.focusArea || 'missions') as AccountPreferences['focusArea'],
+    experienceLevel: (u.accountPreferences?.experienceLevel || 'beginner') as AccountPreferences['experienceLevel'],
+    onboardingCompleted: Boolean(u.onboardingCompleted),
+  });
+
+  // --- INSPECT USER & ADMIN ROLE MANAGEMENT (STRICTLY CENTRALIZED) ---
+  const handleInspectUser = async (target: SpaceXUser) => {
+    if (!backendSynced) {
+      onShowToast('Inspecting full encrypted user profiles requires a verified backend connection.', 'error');
       return;
     }
-    updateUserBalanceDb(email, Number(val));
-    setDbUsers(getDbUsers() as Record<string, SpaceXUser>);
-    onShowToast(`Balance for ${email} successfully updated to $${Number(val).toLocaleString()}`, 'success');
+
+    try {
+      const token = await getCurrentFirebaseToken(false);
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(target.uid)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onShowToast(data.error || 'Failed to inspect user profile.', 'error');
+        return;
+      }
+
+      setInspectedUser({
+        user: data.user,
+        fundingRecords: data.fundingRecords || [],
+        fundingRequests: data.fundingRequests || [],
+        withdrawals: data.withdrawals || [],
+        portfolio: data.portfolio || [],
+        activityLogs: data.activityLogs || [],
+      });
+      setEditingProfile(initProfileEditorState(data.user));
+    } catch (err: any) {
+      onShowToast(err?.message || 'Unable to inspect user profile from backend.', 'error');
+    }
   };
 
-  const handleUpdateUpgradeStatus = (email: string, status: 'none' | 'pending' | 'upgraded') => {
-    updateUserUpgradeStatusDb(email, status);
-    setDbUsers(getDbUsers() as Record<string, SpaceXUser>);
-    onShowToast(`Upgrade status for ${email} updated to ${status.toUpperCase()}`, 'success');
+  const handleSavePermittedProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inspectedUser || !editingProfile) return;
+    if (!backendSynced) {
+      onShowToast('Profile updates require a verified backend connection.', 'error');
+      return;
+    }
+    setSavingProfile(true);
+    try {
+      const updatedUser = await updatePermittedUserProfileDb(
+        inspectedUser.user.uid,
+        {
+          displayName: editingProfile.displayName,
+          country: editingProfile.country,
+          onboardingCompleted: editingProfile.onboardingCompleted,
+          investorStatus: editingProfile.investorStatus || undefined,
+          upgradeStatus: editingProfile.upgradeStatus,
+          accountPreferences: {
+            focusArea: editingProfile.focusArea,
+            experienceLevel: editingProfile.experienceLevel,
+            emailAlerts: Boolean(inspectedUser.user.accountPreferences?.emailAlerts),
+          },
+        },
+        currentUser
+      );
+      setInspectedUser({
+        ...inspectedUser,
+        user: updatedUser,
+      });
+      await fetchBackendOverview();
+      onShowToast(`Permitted profile fields updated centrally for ${updatedUser.email}.`, 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to update profile.', 'error');
+    } finally {
+      setSavingProfile(false);
+    }
   };
 
-  const handleProcessWithdrawal = (id: string, status: 'approved' | 'rejected') => {
-    processWithdrawalDb(id, status);
-    setWithdrawals(getWithdrawalsDb());
-    setDbUsers(getDbUsers() as Record<string, SpaceXUser>);
-    onShowToast(`Withdrawal request ${status === 'approved' ? 'approved and processed!' : 'rejected.'}`, 'success');
+  const handleProcessFundingRequest = async (id: string, decision: 'approved' | 'rejected') => {
+    if (!backendSynced) {
+      onShowToast('Processing funding requests requires a verified backend connection.', 'error');
+      return;
+    }
+    setProcessingFundingId(id);
+    try {
+      const note = (fundingDecisionNotes[id] || '').trim();
+      await processSimulatedFundingRequestDb(id, decision, note, currentUser);
+      setFundingDecisionNotes((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      await fetchBackendOverview();
+      onShowToast(
+        decision === 'approved'
+          ? 'Simulated funding request approved and credited centrally.'
+          : 'Simulated funding request declined with note.',
+        'success'
+      );
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to review funding request.', 'error');
+    } finally {
+      setProcessingFundingId(null);
+    }
+  };
+
+  const handleGrantSuperAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = grantAdminEmail.trim().toLowerCase();
+    if (!email) return;
+
+    if (!backendSynced) {
+      onShowToast('Granting super_admin claims requires live Firebase Admin SDK server configuration.', 'error');
+      return;
+    }
+
+    try {
+      const token = await getCurrentFirebaseToken(false);
+      const res = await fetch('/api/admin/admins/grant', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onShowToast(data.error || 'Failed to grant Super Admin role.', 'error');
+        return;
+      }
+      setGrantAdminEmail('');
+      onShowToast(data.message || `Granted super_admin to ${email}.`, 'success');
+      fetchBackendOverview();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to grant admin privileges.', 'error');
+    }
+  };
+
+  const handleRevokeSuperAdmin = async (target: SpaceXUser) => {
+    if (target.uid === currentUser.uid) {
+      onShowToast('You cannot revoke your own Super Admin role.', 'error');
+      return;
+    }
+    if (!backendSynced) {
+      onShowToast('Revoking super_admin claims requires live Firebase Admin SDK server configuration.', 'error');
+      return;
+    }
+    try {
+      const token = await getCurrentFirebaseToken(false);
+      const res = await fetch('/api/admin/admins/revoke', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ uid: target.uid }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        onShowToast(data.error || 'Failed to revoke Super Admin role.', 'error');
+        return;
+      }
+      onShowToast(`Revoked super_admin claim from ${target.email}.`, 'success');
+      fetchBackendOverview();
+    } catch (err: any) {
+      onShowToast(err?.message || 'Revoke request failed.', 'error');
+    }
+  };
+
+  // --- FINANCIAL & SOCIAL HANDLERS (STRICTLY BACKEND, NO ARBITRARY BALANCE EDITING) ---
+  const handleUpdateUpgradeStatus = async (email: string, status: 'none' | 'pending' | 'upgraded') => {
+    const target = dbUsers[email.toLowerCase()];
+    if (!backendSynced || !target) {
+      onShowToast('Updating account tier requires a verified backend connection.', 'error');
+      return;
+    }
+    try {
+      const token = await getCurrentFirebaseToken(false);
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(target.uid)}/upgrade-status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ upgradeStatus: status }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        onShowToast(err.error || 'Failed to update upgrade status.', 'error');
+        return;
+      }
+      await fetchBackendOverview();
+      onShowToast(`Upgrade status for ${email} updated centrally to ${status.toUpperCase()}`, 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Update failed.', 'error');
+    }
+  };
+
+  const handleProcessWithdrawal = async (id: string, status: 'approved' | 'rejected') => {
+    if (!backendSynced) {
+      onShowToast('Processing withdrawal decisions requires a verified backend connection.', 'error');
+      return;
+    }
+    try {
+      const token = await getCurrentFirebaseToken(false);
+      const res = await fetch(`/api/admin/withdrawals/${encodeURIComponent(id)}/decision`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ decision: status }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onShowToast(data.error || 'Failed to process withdrawal.', 'error');
+        return;
+      }
+      await fetchBackendOverview();
+      onShowToast(`Withdrawal request ${status === 'approved' ? 'approved and settled!' : 'rejected.'}`, 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Failed to process withdrawal.', 'error');
+    }
   };
 
   const handleSaveSocials = (e: React.FormEvent) => {
@@ -253,7 +647,7 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
     };
     setCryptoSettings(updated);
     saveCryptoSettings(updated);
-    onShowToast('Cryptocurrency brokerage fees updated live across system networks.', 'success');
+    onShowToast('Cryptocurrency brokerage reference fees updated.', 'success');
   };
 
   const handleToggleCoinSupport = (coinId: string) => {
@@ -273,7 +667,7 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
     onShowToast(`Supported asset registry modified for token node ID: ${coinId}`, 'success');
   };
 
-  const handleToggleFreezeUserCrypto = (userId: string) => {
+  const handleToggleFreezeUserCrypto = async (userId: string) => {
     let list = [...cryptoSettings.frozenAccounts];
     const isFrozen = list.includes(userId);
     if (isFrozen) {
@@ -284,20 +678,19 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
     const updated = { ...cryptoSettings, frozenAccounts: list };
     setCryptoSettings(updated);
     saveCryptoSettings(updated);
-    
-    // Log
+
     const targetUser = (Object.values(dbUsers) as SpaceXUser[]).find(u => u.uid === userId);
-    logActivity(
-      currentUser.uid,
-      currentUser.email,
-      isFrozen ? 'Crypto Account Unfrozen' : 'Crypto Account Frozen',
-      `Modified trading access status for user: ${targetUser?.email || userId}`
+    await recordActivityDb(
+      isFrozen ? 'Crypto Access Unfrozen' : 'Crypto Access Frozen',
+      `Modified terminal status for user: ${targetUser?.email || userId}`
     );
-    setLogs(getLogs());
-    onShowToast(isFrozen ? 'User trading access unlocked.' : 'User trading access frozen.', 'success');
+    if (backendSynced) {
+      await fetchBackendOverview();
+    }
+    onShowToast(isFrozen ? 'User terminal access unlocked.' : 'User terminal access frozen.', 'success');
   };
 
-  const handleSendCryptoAnnouncement = (e: React.FormEvent) => {
+  const handleSendCryptoAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newAnnouncementText.trim()) return;
     const item = {
@@ -312,176 +705,81 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
     setCryptoSettings(updated);
     saveCryptoSettings(updated);
     setNewAnnouncementText('');
-    
-    logActivity(currentUser.uid, currentUser.email, 'Crypto Announcement', `Broadcasted: "${item.text}"`);
-    setLogs(getLogs());
+
+    await recordActivityDb('Crypto Announcement', `Broadcasted: "${item.text}"`);
+    if (backendSynced) {
+      await fetchBackendOverview();
+    }
     onShowToast('Global cryptocurrency channel announcement dispatched.', 'success');
   };
 
-  const handleApproveCryptoWithdrawal = async (txId: string) => {
-    const txHash = prompt("Enter the real broadcasted Ethereum or Polygon Transaction Hash to verify and finalize payout:");
-    if (!txHash) {
-      onShowToast('Withdrawal approval cancelled. A real transaction hash is required.', 'error');
-      return;
-    }
-    if (!txHash.startsWith('0x') || txHash.length !== 66) {
-      onShowToast('Invalid transaction hash format. Must be a 66-character hex string starting with 0x.', 'error');
+  // --- USER OPERATIONS (STRICTLY CENTRALIZED) ---
+  const handleToggleUserStatus = async (email: string) => {
+    const target = dbUsers[email.toLowerCase()] || dbUsers[email];
+    if (!target) return;
+
+    if (target.uid === currentUser.uid) {
+      onShowToast('You cannot suspend your own Super Admin account.', 'error');
       return;
     }
 
-    onShowToast('Verifying on-chain transaction status with Alchemy...', 'info');
-    
+    if (!backendSynced) {
+      onShowToast('Modifying user account status requires a verified backend connection.', 'error');
+      return;
+    }
+
+    const nextStatus = target.status === 'active' ? 'suspended' : 'active';
     try {
-      const status = await checkTransactionStatus(txHash, 'ethereum');
-      if (status === 'failed') {
-        onShowToast('The provided transaction has failed on-chain.', 'error');
+      const token = await getCurrentFirebaseToken(false);
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(target.uid)}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onShowToast(data.error || 'Failed to update account status.', 'error');
         return;
       }
-      
-      const list = [...cryptoTransactions];
-      const txIndex = list.findIndex(t => t.id === txId);
-      if (txIndex === -1) return;
-
-      list[txIndex] = {
-        ...list[txIndex],
-        status: status === 'completed' ? 'completed' : 'pending',
-        hash: txHash
-      };
-
-      setCryptoTransactions(list);
-      localStorage.setItem('spacex_crypto_transactions_db', JSON.stringify(list));
-
-      logActivity(
-        currentUser.uid,
-        currentUser.email,
-        'Crypto Withdrawal Approved',
-        `Approved ${list[txIndex].amount} ${list[txIndex].symbol} for user ${list[txIndex].userEmail} (Tx: ${txHash})`
-      );
-      setLogs(getLogs());
-      
-      if (status === 'completed') {
-        onShowToast('Withdrawal confirmed successfully on-chain!', 'success');
-      } else {
-        onShowToast('Withdrawal broadcast verified. Status is pending block confirmation.', 'success');
-      }
+      await fetchBackendOverview();
+      onShowToast(`User account status modified centrally to ${nextStatus}.`, 'success');
     } catch (err: any) {
-      onShowToast('Failed to connect to Alchemy to verify transaction: ' + err.message, 'error');
+      onShowToast(err?.message || 'Status update failed.', 'error');
     }
   };
 
-  const handleRejectCryptoWithdrawal = (txId: string) => {
-    const list = [...cryptoTransactions];
-    const txIndex = list.findIndex(t => t.id === txId);
-    if (txIndex === -1) return;
-
-    const tx = list[txIndex];
-    tx.status = 'failed';
-
-    // Refund holdings to user
-    const holdings = getPortfolioHoldings(tx.userId);
-    const grossAmount = tx.amount + (tx.feeUsd / tx.priceAtTx);
-    holdings[tx.symbol] = (holdings[tx.symbol] || 0) + grossAmount;
-    savePortfolioHoldings(tx.userId, holdings);
-
-    setCryptoTransactions(list);
-    localStorage.setItem('spacex_crypto_transactions_db', JSON.stringify(list));
-
-    logActivity(
-      currentUser.uid,
-      currentUser.email,
-      'Crypto Withdrawal Rejected',
-      `Rejected ${tx.amount} ${tx.symbol} withdrawal for user ${tx.userEmail}. Capital refunded.`
-    );
-    setLogs(getLogs());
-    onShowToast('Withdrawal rejected. Assets fully refunded to pilot profile.', 'info');
-  };
-
-  // --- USER OPERATIONS ---
-  const handleToggleUserStatus = (email: string) => {
-    const updatedUsers = { ...dbUsers };
-    const target = updatedUsers[email];
-    if (!target) return;
-    
-    if (target.uid === currentUser.uid) {
-      onShowToast('You cannot suspend your own Flight Director account.', 'error');
+  const handleUpdateInvestorStatus = async (uid: string, email: string, status: 'approved' | 'rejected') => {
+    if (!backendSynced) {
+      onShowToast('Updating verification status requires a verified backend connection.', 'error');
       return;
     }
-
-    target.status = target.status === 'active' ? 'suspended' : 'active';
-    setDbUsers(updatedUsers);
-    saveDbUsers(updatedUsers);
-    logActivity(
-      currentUser.uid, 
-      currentUser.email, 
-      'User Status Toggled', 
-      `Suspension state for ${email} is now: ${target.status}`
-    );
-    setLogs(getLogs());
-    onShowToast(`User account status modified to ${target.status}.`, 'success');
-  };
-
-  const handleToggleUserRole = (email: string) => {
-    const updatedUsers = { ...dbUsers };
-    const target = updatedUsers[email];
-    if (!target) return;
-
-    if (target.uid === currentUser.uid) {
-      onShowToast('You cannot downgrade your own Flight Director role.', 'error');
-      return;
+    try {
+      const token = await getCurrentFirebaseToken(false);
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(uid)}/verification`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ investorStatus: status }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        onShowToast(data.error || 'Failed to update verification status.', 'error');
+        return;
+      }
+      await fetchBackendOverview();
+      onShowToast(`Verification status for ${email} updated centrally to: ${status.toUpperCase()}`, 'success');
+    } catch (err: any) {
+      onShowToast(err?.message || 'Verification update failed.', 'error');
     }
-
-    target.role = target.role === 'admin' ? 'user' : 'admin';
-    setDbUsers(updatedUsers);
-    saveDbUsers(updatedUsers);
-    logActivity(
-      currentUser.uid, 
-      currentUser.email, 
-      'User Role Modified', 
-      `Role for ${email} modified to: ${target.role}`
-    );
-    setLogs(getLogs());
-    onShowToast(`User role toggled to ${target.role}.`, 'success');
-  };
-
-  const handleDeleteUser = (email: string) => {
-    const updatedUsers = { ...dbUsers };
-    const target = updatedUsers[email];
-    if (!target) return;
-
-    if (target.uid === currentUser.uid) {
-      onShowToast('You cannot purge your own account.', 'error');
-      return;
-    }
-
-    delete updatedUsers[email];
-    setDbUsers(updatedUsers);
-    saveDbUsers(updatedUsers);
-    logActivity(
-      currentUser.uid, 
-      currentUser.email, 
-      'User Deleted', 
-      `User ${email} purged from core registry.`
-    );
-    setLogs(getLogs());
-    onShowToast('User purged from systems successfully.', 'success');
-  };
-
-  const handleUpdateInvestorStatus = (email: string, status: 'approved' | 'rejected') => {
-    updateInvestorStatusDb(email, status);
-    const updatedUsers = getDbUsers() as Record<string, SpaceXUser>;
-    setDbUsers(updatedUsers);
-    logActivity(
-      currentUser.uid,
-      currentUser.email,
-      'Investor Accreditation Update',
-      `Accreditation status for ${email} updated to: ${status.toUpperCase()}`
-    );
-    setLogs(getLogs());
-    onShowToast(`Accreditation status for ${email} updated to: ${status.toUpperCase()}`, 'success');
   };
 
   // --- MISSION OPERATIONS ---
-  const handleAddMission = (e: React.FormEvent) => {
+  const handleAddMission = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newMission.name || !newMission.launchSite) {
       onShowToast('Please specify name and launching pad location.', 'error');
@@ -507,31 +805,21 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
     const updated = [...missions, missionItem];
     setMissions(updated);
     saveMissions(updated);
-    
-    logActivity(
-      currentUser.uid, 
-      currentUser.email, 
-      'Mission Added', 
-      `Created custom flight coordinate: ${missionItem.name}`
-    );
-    setLogs(getLogs());
+
+    await recordActivityDb('Mission Added', `Created custom flight coordinate: ${missionItem.name}`);
+    if (backendSynced) await fetchBackendOverview();
 
     setShowMissionModal(false);
     onShowToast(`Mission "${missionItem.name}" compiled and activated successfully!`, 'success');
   };
 
-  const handleDeleteMission = (id: string) => {
+  const handleDeleteMission = async (id: string) => {
     const updated = missions.filter(m => m.id !== id);
     setMissions(updated);
     saveMissions(updated);
-    
-    logActivity(
-      currentUser.uid, 
-      currentUser.email, 
-      'Mission Deleted', 
-      `Deleted orbital mission ID: ${id}`
-    );
-    setLogs(getLogs());
+
+    await recordActivityDb('Mission Deleted', `Deleted orbital mission ID: ${id}`);
+    if (backendSynced) await fetchBackendOverview();
     onShowToast('Mission removed from active registries.', 'success');
   };
 
@@ -552,61 +840,91 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
     }
 
     setSendingNewsletter(true);
-    
-    // Simulate high-speed SMTP broadcast
-    setTimeout(() => {
+
+    setTimeout(async () => {
       setSendingNewsletter(false);
-      logActivity(
-        currentUser.uid, 
-        currentUser.email, 
-        'Newsletter Dispatched', 
+      await recordActivityDb(
+        'Newsletter Dispatched',
         `Subject: "${newsletterSubject}" broadcasted to ${subscribers.length} launch subscribers.`
       );
-      setLogs(getLogs());
+      if (backendSynced) await fetchBackendOverview();
       setNewsletterSubject('');
       setNewsletterBody('');
-      onShowToast(`Broadcasting broadcast completed successfully to ${subscribers.length} emails!`, 'success');
-    }, 1800);
+      onShowToast(`Broadcasting completed successfully to ${subscribers.length} subscribers!`, 'success');
+    }, 1000);
   };
 
   return (
     <div className="bg-slate-900/40 border border-slate-800/80 rounded-2xl p-6 backdrop-blur-md w-full relative" id="flight-director-admin-panel">
       
       {/* Title */}
-      <div className="border-b border-slate-800/80 pb-4 mb-6">
-        <span className="text-[10px] bg-red-500/15 text-red-400 px-2 py-0.5 rounded font-mono border border-red-500/10 uppercase tracking-wider font-bold">
-          Director Authority
-        </span>
-        <h2 className="text-xl font-bold tracking-tight text-white mt-1 flex items-center gap-2">
-          <Terminal className="w-5 h-5 text-red-400" />
-          Mission Operations & Admin Console
-        </h2>
-        <p className="text-xs text-slate-400 mt-0.5">
-          Authorize crew profiles, add orbital flight targets, draft news wire briefs, and dispatch global newsletters.
-        </p>
+      <div className="border-b border-slate-800/80 pb-4 mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] bg-red-500/15 text-red-400 px-2 py-0.5 rounded font-mono border border-red-500/10 uppercase tracking-wider font-bold">
+              Super Admin Authority
+            </span>
+            <span className={`text-[10px] px-2 py-0.5 rounded font-mono border uppercase font-bold ${
+              backendSynced
+                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+            }`}>
+              {backendSynced ? 'Firestore Centralized' : 'Backend Unavailable'}
+            </span>
+          </div>
+          <h2 className="text-xl font-bold tracking-tight text-white mt-1.5 flex items-center gap-2">
+            <Terminal className="w-5 h-5 text-red-400" />
+            Mission Operations & Super Admin Console
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Inspect crew accounts, review verification status, audit funding & withdrawals, oversee portfolios, and manage orbital telemetry.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={fetchBackendOverview}
+          disabled={loadingOverview}
+          className="px-3 py-2 bg-slate-950 border border-slate-800 hover:border-red-500/40 text-slate-200 rounded-xl text-xs font-mono font-bold flex items-center gap-1.5 self-start md:self-center transition-colors disabled:opacity-50"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loadingOverview ? 'animate-spin' : ''}`} />
+          Sync Admin API
+        </button>
       </div>
 
+      {backendNotice && (
+        <div className="mb-6 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{backendNotice}</span>
+        </div>
+      )}
+
       {/* Analytics Counter Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
         <div className="bg-slate-950/60 border border-slate-850 p-4 rounded-xl">
-          <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">TOTAL USERS</p>
+          <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">TOTAL REGISTERED USERS</p>
           <p className="text-xl font-extrabold text-white font-mono mt-1">{totalUsers}</p>
-          <span className="text-[9px] text-slate-400 font-medium">Active: {totalUsers - suspendedUsers}</span>
+          <span className="text-[9px] text-slate-400 font-medium">Active: {totalUsers - suspendedUsers} • Suspended: {suspendedUsers}</span>
         </div>
         <div className="bg-slate-950/60 border border-slate-850 p-4 rounded-xl">
-          <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">SUSPENDED</p>
-          <p className="text-xl font-extrabold text-red-400 font-mono mt-1">{suspendedUsers}</p>
-          <span className="text-[9px] text-slate-400 font-medium">Purge rating: {((suspendedUsers/totalUsers)*100 || 0).toFixed(0)}%</span>
+          <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">NEW REGISTRATIONS (7D)</p>
+          <p className="text-xl font-extrabold text-orange-400 font-mono mt-1">{newRegistrations.length}</p>
+          <span className="text-[9px] text-slate-400 font-medium">Recent 7-day signups</span>
         </div>
         <div className="bg-slate-950/60 border border-slate-850 p-4 rounded-xl">
-          <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">MISSIONS COMPLETED</p>
-          <p className="text-xl font-extrabold text-emerald-400 font-mono mt-1">{completedMissions}</p>
-          <span className="text-[9px] text-slate-400 font-medium">Upcoming scheduled: {upcomingMissions}</span>
+          <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">PENDING FUNDING REQUESTS</p>
+          <p className="text-xl font-extrabold text-amber-400 font-mono mt-1">{pendingFundingRequests}</p>
+          <span className="text-[9px] text-slate-400 font-medium">Simulated demo credits</span>
         </div>
         <div className="bg-slate-950/60 border border-slate-850 p-4 rounded-xl">
-          <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">SUBSCRIBERS</p>
-          <p className="text-xl font-extrabold text-sky-400 font-mono mt-1">{subscribers.length}</p>
-          <span className="text-[9px] text-slate-400 font-medium">SMTP Broadcast: Standby</span>
+          <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">ONBOARDED PROFILES</p>
+          <p className="text-xl font-extrabold text-emerald-400 font-mono mt-1">{onboardedUsers}</p>
+          <span className="text-[9px] text-slate-400 font-medium">Pending: {Math.max(0, totalUsers - onboardedUsers)}</span>
+        </div>
+        <div className="bg-slate-950/60 border border-slate-850 p-4 rounded-xl col-span-2 md:col-span-1">
+          <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">MISSIONS & SUBSCRIBERS</p>
+          <p className="text-xl font-extrabold text-sky-400 font-mono mt-1">{completedMissions + upcomingMissions}</p>
+          <span className="text-[9px] text-slate-400 font-medium">{subscribers.length} subscribers</span>
         </div>
       </div>
 
@@ -628,7 +946,7 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
           }`}
         >
           <FileSpreadsheet className="w-3.5 h-3.5" />
-          Investor Registry ({(Object.values(dbUsers) as SpaceXUser[]).filter(u => u.isInvestorRegistered).length})
+          Eligibility Verification ({verificationQueueUsers.length})
         </button>
         <button
           onClick={() => setActiveTab('missions')}
@@ -673,7 +991,7 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
           }`}
         >
           <Coins className="w-3.5 h-3.5" />
-          Financial Vault
+          Accounts & Funding{pendingFundingRequests > 0 ? ` (${pendingFundingRequests})` : ''}
         </button>
         <button
           onClick={() => setActiveTab('socials')}
@@ -698,111 +1016,381 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
       {/* Tabs Content */}
       <div className="min-h-[280px]">
         
-        {/* Tab: Investors list */}
+        {/* Tab: Onboarding & Eligibility Verification */}
         {activeTab === 'investors' && (
           <div className="flex flex-col gap-4">
             <div className="bg-slate-950/40 p-4 rounded-xl border border-slate-850">
               <h3 className="text-xs font-mono font-bold uppercase text-slate-400 tracking-wider">
-                Pre-IPO Accredited Investor Applications
+                Account Verification &amp; Eligibility Queue
               </h3>
               <p className="text-[11px] text-slate-500 mt-1 font-mono">
-                SEC Compliance & Flight Command review board for accredited pre-IPO equity reservation. Review financial claims and SSN identity credentials before approval.
+                Review centralized onboarding completion and eligibility records. Sensitive PII remains encrypted at rest and is only unmasked during audited profile inspection.
               </p>
             </div>
 
-            {((Object.values(dbUsers) as SpaceXUser[]).filter(u => u.isInvestorRegistered).length === 0) ? (
+            {verificationQueueUsers.length === 0 ? (
               <div className="text-center py-10 bg-slate-950/20 border border-slate-900 rounded-xl">
-                <p className="text-xs text-slate-500 font-mono">No pre-IPO investor profiles registered yet.</p>
+                <p className="text-xs text-slate-500 font-mono">No onboarded or verification-queued accounts found in Firestore.</p>
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-4">
-                {(Object.values(dbUsers) as SpaceXUser[])
-                  .filter(u => u.isInvestorRegistered)
-                  .map((u) => (
-                    <InvestorRow 
-                      key={u.email} 
-                      user={u} 
-                      currentUser={currentUser} 
-                      onUpdateStatus={handleUpdateInvestorStatus} 
-                      onShowToast={onShowToast} 
-                    />
-                  ))}
+                {verificationQueueUsers.map((u) => (
+                  <VerificationRow
+                    key={u.uid}
+                    user={u}
+                    onInspect={handleInspectUser}
+                    onUpdateStatus={handleUpdateInvestorStatus}
+                  />
+                ))}
               </div>
             )}
           </div>
         )}
 
-        {/* Tab 1: Crew Profiles list */}
+        {/* Tab 1: Crew Profiles list + User Search + Inspection + Admin Role Management */}
         {activeTab === 'users' && (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-slate-800 text-slate-400 font-mono">
-                  <th className="py-2.5 font-bold uppercase">CREW ACCOUNT</th>
-                  <th className="py-2.5 font-bold uppercase">ROLE COORDINATE</th>
-                  <th className="py-2.5 font-bold uppercase">STATUS</th>
-                  <th className="py-2.5 font-bold uppercase text-right">AUTHORIZATION MODIFIERS</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/40">
-                {(Object.values(dbUsers) as SpaceXUser[]).map((u) => (
-                  <tr key={u.email} className="hover:bg-slate-950/20">
-                    <td className="py-3">
-                      <div className="flex items-center gap-3">
-                        <img src={u.photoURL} alt="" className="w-7 h-7 rounded-full bg-slate-950 border border-slate-800 shrink-0" referrerPolicy="no-referrer" />
-                        <div>
-                          <p className="font-bold text-slate-200">{u.displayName}</p>
-                          <p className="text-[10px] text-slate-500 font-mono">{u.email}</p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
-                        u.role === 'admin' ? 'bg-red-500/10 text-red-400 border border-red-500/10' : 'bg-slate-800 text-slate-400'
-                      }`}>
-                        {u.role}
-                      </span>
-                    </td>
-                    <td className="py-3">
-                      <span className={`inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase ${
-                        u.status === 'active' ? 'text-emerald-400' : 'text-red-400'
-                      }`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${u.status === 'active' ? 'bg-emerald-400' : 'bg-red-400 animate-pulse'}`} />
-                        {u.status}
-                      </span>
-                    </td>
-                    <td className="py-3 text-right">
-                      <div className="flex justify-end gap-1.5">
-                        <button
-                          onClick={() => handleToggleUserRole(u.email)}
-                          className="px-2 py-1 rounded bg-slate-950 border border-slate-850 text-[10px] font-mono font-bold hover:text-white transition-colors"
-                          title="Toggle Role Admin/User"
-                        >
-                          Toggle Role
-                        </button>
-                        <button
-                          onClick={() => handleToggleUserStatus(u.email)}
-                          className={`px-2 py-1 rounded text-[10px] font-mono font-bold border transition-colors ${
-                            u.status === 'active' 
-                              ? 'bg-amber-500/10 border-amber-500/20 text-amber-400 hover:bg-amber-500/20' 
-                              : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/20'
-                          }`}
-                        >
-                          {u.status === 'active' ? 'Suspend' : 'Reactivate'}
-                        </button>
-                        <button
-                          onClick={() => handleDeleteUser(u.email)}
-                          className="p-1 rounded bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 transition-colors"
-                          title="Purge Crew Profile"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
+          <div className="flex flex-col gap-6">
+            {/* Search & Add Additional Super Admin bar */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7 relative">
+                <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Search users by email, name, UID, role, or status..."
+                  value={userSearchQuery}
+                  onChange={(e) => setUserSearchQuery(e.target.value)}
+                  className="w-full bg-slate-950/60 border border-slate-800 rounded-xl py-2.5 pl-9 pr-4 text-xs text-slate-200 focus:outline-none focus:border-red-500/40"
+                />
+              </div>
+
+              <form onSubmit={handleGrantSuperAdmin} className="lg:col-span-5 flex gap-2">
+                <input
+                  type="email"
+                  placeholder="Grant Super Admin to existing user email..."
+                  value={grantAdminEmail}
+                  onChange={(e) => setGrantAdminEmail(e.target.value)}
+                  className="flex-1 bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-red-500/40"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-2 bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/25 rounded-xl text-[11px] font-mono font-bold flex items-center gap-1.5 shrink-0"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  Grant Admin
+                </button>
+              </form>
+            </div>
+
+            {/* New Registrations Strip */}
+            {newRegistrations.length > 0 && (
+              <div className="bg-slate-950/40 border border-slate-850 rounded-xl p-4">
+                <p className="text-[10px] font-mono font-bold uppercase text-orange-400 mb-2">
+                  Recent Registrations (Last 7 Days: {newRegistrations.length})
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {newRegistrations.slice(0, 8).map((u) => (
+                    <button
+                      key={u.uid}
+                      type="button"
+                      onClick={() => handleInspectUser(u)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 hover:border-orange-500/40 text-[10px] font-mono text-slate-300 flex items-center gap-1.5"
+                    >
+                      <span>{u.email}</span>
+                      <span className="text-slate-500">({new Date(u.createdAt).toLocaleDateString()})</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400 font-mono">
+                    <th className="py-2.5 font-bold uppercase">CREW ACCOUNT</th>
+                    <th className="py-2.5 font-bold uppercase">ROLE & REGION</th>
+                    <th className="py-2.5 font-bold uppercase">ONBOARDING</th>
+                    <th className="py-2.5 font-bold uppercase">SIM BALANCE</th>
+                    <th className="py-2.5 font-bold uppercase">STATUS</th>
+                    <th className="py-2.5 font-bold uppercase text-right">CONTROLS</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-800/40">
+                  {filteredUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-500 font-mono text-xs">
+                        No matching user accounts found.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredUsers.map((u) => (
+                      <tr key={u.uid || u.email} className="hover:bg-slate-950/20">
+                        <td className="py-3">
+                          <div className="flex items-center gap-3">
+                            <img src={u.photoURL} alt="" className="w-7 h-7 rounded-full bg-slate-950 border border-slate-800 shrink-0" referrerPolicy="no-referrer" />
+                            <div>
+                              <p className="font-bold text-slate-200">{u.displayName}</p>
+                              <p className="text-[10px] text-slate-500 font-mono">{u.email}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase ${
+                            u.role === 'super_admin' ? 'bg-red-500/15 text-red-400 border border-red-500/20' : 'bg-slate-800 text-slate-400'
+                          }`}>
+                            {u.role}
+                          </span>
+                          {u.country && (
+                            <span className="block text-[10px] text-slate-500 font-mono mt-1">{u.country}</span>
+                          )}
+                        </td>
+                        <td className="py-3">
+                          <span className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase border ${
+                            u.onboardingCompleted
+                              ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                              : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                          }`}>
+                            {u.onboardingCompleted ? 'Onboarded' : 'Incomplete'}
+                          </span>
+                        </td>
+                        <td className="py-3 font-mono text-slate-200 font-bold">
+                          ${Number(u.balance || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                        <td className="py-3">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-mono font-bold uppercase ${
+                            u.status === 'active' ? 'text-emerald-400' : 'text-red-400'
+                          }`}>
+                            <span className={`w-1.5 h-1.5 rounded-full ${u.status === 'active' ? 'bg-emerald-400' : 'bg-red-400 animate-pulse'}`} />
+                            {u.status}
+                          </span>
+                        </td>
+                        <td className="py-3 text-right">
+                          <div className="flex justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleInspectUser(u)}
+                              className="px-2 py-1 rounded bg-slate-950 border border-slate-800 text-[10px] font-mono font-bold text-slate-300 hover:text-white hover:border-orange-500/40 transition-colors flex items-center gap-1"
+                              title="Inspect Full Profile"
+                            >
+                              <Eye className="w-3 h-3" />
+                              Inspect
+                            </button>
+                            {u.role === 'super_admin' && u.uid !== currentUser.uid && (
+                              <button
+                                type="button"
+                                onClick={() => handleRevokeSuperAdmin(u)}
+                                className="px-2 py-1 rounded bg-red-500/10 border border-red-500/20 text-[10px] font-mono font-bold text-red-400 hover:bg-red-500/20 transition-colors"
+                              >
+                                Revoke Admin
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleToggleUserStatus(u.email)}
+                              className={`px-2 py-1 rounded text-[10px] font-mono font-bold border transition-colors ${
+                                u.status === 'active' 
+                                  ? 'bg-amber-500/10 border-amber-500/20 text-amber-400 hover:bg-amber-500/20' 
+                                  : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400 hover:bg-emerald-500/20'
+                              }`}
+                            >
+                              {u.status === 'active' ? 'Suspend' : 'Reactivate'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* User Profile Inspection Drawer/Panel */}
+            {inspectedUser && (
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-6 flex flex-col gap-5">
+                <div className="flex justify-between items-start border-b border-slate-800 pb-4">
+                  <div className="flex items-center gap-3">
+                    <img src={inspectedUser.user.photoURL} alt="" className="w-10 h-10 rounded-full border border-slate-700" referrerPolicy="no-referrer" />
+                    <div>
+                      <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                        {inspectedUser.user.displayName}
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-red-500/15 text-red-400 border border-red-500/20 uppercase">
+                          {inspectedUser.user.role}
+                        </span>
+                      </h4>
+                      <p className="text-xs font-mono text-slate-400">{inspectedUser.user.email} • UID: {inspectedUser.user.uid}</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setInspectedUser(null); setEditingProfile(null); }}
+                    className="p-1.5 rounded-lg bg-slate-900 text-slate-400 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs font-mono">
+                  <div className="bg-slate-900/50 border border-slate-850 rounded-xl p-3.5 space-y-1">
+                    <p className="text-[10px] text-slate-500 uppercase font-bold mb-1">Onboarding & Identity Verification</p>
+                    <p className="text-slate-200">Status: <span className="text-emerald-400 uppercase">{inspectedUser.user.status}</span></p>
+                    <p className="text-slate-300">Legal Name: <span className="text-white">{inspectedUser.user.legalName || 'Not provided'}</span></p>
+                    <p className="text-slate-300">Country: <span className="text-white">{inspectedUser.user.country || 'Not provided'}</span></p>
+                    <p className="text-slate-300">DOB: <span className="text-white">{inspectedUser.user.dob || 'Not provided'}</span></p>
+                    {inspectedUser.user.requiresComplianceVerification && (
+                      <p className="text-slate-300">Address: <span className="text-white font-sans">{inspectedUser.user.residentialAddress || 'Not provided'}</span></p>
+                    )}
+                    {inspectedUser.user.requiresFinancialEligibility && (
+                      <p className="text-slate-300">Income Tier: <span className="text-emerald-400">{inspectedUser.user.annualIncome || 'Not provided'}</span></p>
+                    )}
+                    <p className="text-slate-400">Privacy Consent: {inspectedUser.user.privacyAcceptedAt ? new Date(inspectedUser.user.privacyAcceptedAt).toLocaleDateString() : 'Pending'}</p>
+                  </div>
+
+                  <div className="bg-slate-900/50 border border-slate-850 rounded-xl p-3.5 space-y-1">
+                    <p className="text-[10px] text-slate-500 uppercase font-bold mb-1">Simulated Balance & Preferences</p>
+                    <p className="text-emerald-400 font-bold">
+                      Simulated Balance: ${Number(inspectedUser.user.balance || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </p>
+                    <p className="text-[10px] text-amber-400">DEMO DATA — Read-only (no direct balance edits)</p>
+                    <p className="text-slate-300">Focus: {inspectedUser.user.accountPreferences?.focusArea || 'missions'}</p>
+                    <p className="text-slate-300">Level: {inspectedUser.user.accountPreferences?.experienceLevel || 'beginner'}</p>
+                    <p className="text-slate-400">Saved Missions: {inspectedUser.user.savedMissions?.length || 0}</p>
+                  </div>
+
+                  <div className="bg-slate-900/50 border border-slate-850 rounded-xl p-3.5 space-y-1">
+                    <p className="text-[10px] text-slate-500 uppercase font-bold mb-1">Funding & Activity Oversight</p>
+                    <p className="text-slate-200">Funding Requests: {inspectedUser.fundingRequests.length}</p>
+                    <p className="text-slate-200">Funding Records: {inspectedUser.fundingRecords.length}</p>
+                    <p className="text-slate-200">Activity Events: {inspectedUser.activityLogs.length}</p>
+                    <p className="text-slate-400">Registered: {new Date(inspectedUser.user.createdAt).toLocaleString()}</p>
+                  </div>
+                </div>
+
+                {/* Permitted Profile Editor (does NOT permit balance or role tampering) */}
+                {editingProfile && (
+                  <form onSubmit={handleSavePermittedProfile} className="bg-slate-900/40 border border-slate-850 rounded-xl p-4 flex flex-col gap-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-2">
+                      <p className="text-xs font-mono font-bold uppercase text-orange-400 flex items-center gap-1.5">
+                        <Edit className="w-3.5 h-3.5" />
+                        Edit Permitted Profile Attributes
+                      </p>
+                      <span className="text-[10px] font-mono text-slate-500">
+                        Balance &amp; role cannot be modified directly here
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[10px] font-mono text-slate-400 uppercase">Display Name</label>
+                        <input
+                          type="text"
+                          value={editingProfile.displayName}
+                          onChange={(e) => setEditingProfile({ ...editingProfile, displayName: e.target.value })}
+                          className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[10px] font-mono text-slate-400 uppercase">Country</label>
+                        <input
+                          type="text"
+                          value={editingProfile.country}
+                          onChange={(e) => setEditingProfile({ ...editingProfile, country: e.target.value })}
+                          className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[10px] font-mono text-slate-400 uppercase">Verification Status</label>
+                        <select
+                          value={editingProfile.investorStatus}
+                          onChange={(e) => setEditingProfile({ ...editingProfile, investorStatus: e.target.value as any })}
+                          className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200"
+                        >
+                          <option value="">Not submitted</option>
+                          <option value="pending">Pending</option>
+                          <option value="approved">Approved</option>
+                          <option value="rejected">Rejected</option>
+                        </select>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[10px] font-mono text-slate-400 uppercase">Account Tier</label>
+                        <select
+                          value={editingProfile.upgradeStatus}
+                          onChange={(e) => setEditingProfile({ ...editingProfile, upgradeStatus: e.target.value as any })}
+                          className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200"
+                        >
+                          <option value="none">Normal</option>
+                          <option value="pending">Upgrade Pending</option>
+                          <option value="upgraded">Upgraded Pro</option>
+                        </select>
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <label className="text-[10px] font-mono text-slate-400 uppercase">Primary Focus</label>
+                        <select
+                          value={editingProfile.focusArea}
+                          onChange={(e) => setEditingProfile({ ...editingProfile, focusArea: e.target.value as any })}
+                          className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200"
+                        >
+                          <option value="missions">Space Missions & Launches</option>
+                          <option value="research">Crypto & Market Research</option>
+                          <option value="portfolio">Simulated Portfolio Lab</option>
+                          <option value="telemetry">Telemetry & Fleet Analytics</option>
+                        </select>
+                      </div>
+                      <div className="flex items-end">
+                        <label className="flex items-center gap-2 text-xs text-slate-300 font-mono cursor-pointer py-1.5">
+                          <input
+                            type="checkbox"
+                            checked={editingProfile.onboardingCompleted}
+                            onChange={(e) => setEditingProfile({ ...editingProfile, onboardingCompleted: e.target.checked })}
+                            className="rounded border-slate-700 bg-slate-950 text-orange-500"
+                          />
+                          Onboarding Completed
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={savingProfile}
+                        className="px-4 py-1.5 bg-orange-500 hover:bg-orange-600 text-white rounded-lg text-xs font-bold transition-colors disabled:opacity-50"
+                      >
+                        {savingProfile ? 'Saving...' : 'Save Permitted Updates'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {inspectedUser.fundingRequests.length > 0 && (
+                  <div className="bg-slate-900/30 border border-slate-850 rounded-xl p-4">
+                    <p className="text-[10px] font-mono uppercase font-bold text-slate-400 mb-2">
+                      User Simulated Funding Requests
+                    </p>
+                    <div className="space-y-2">
+                      {inspectedUser.fundingRequests.map((req) => (
+                        <div key={req.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-mono bg-slate-950/60 border border-slate-850 rounded-lg p-2.5">
+                          <div>
+                            <span className="text-white font-bold">${req.amountUsd.toLocaleString()} SIM</span>
+                            <span className="text-slate-400 ml-2">— {req.reason}</span>
+                            {req.adminMessage && (
+                              <p className="text-[10px] text-orange-300 mt-0.5">Admin note: {req.adminMessage}</p>
+                            )}
+                          </div>
+                          <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase self-start sm:self-center ${
+                            req.status === 'approved'
+                              ? 'bg-emerald-500/10 text-emerald-400'
+                              : req.status === 'rejected'
+                              ? 'bg-red-500/10 text-red-400'
+                              : 'bg-amber-500/10 text-amber-400'
+                          }`}>
+                            {req.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -1058,42 +1646,181 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
           </div>
         )}
 
-        {/* Tab 5: Security Activity log readout */}
+        {/* Tab 5: Security Audit Logs & User Activity History */}
         {activeTab === 'logs' && (
-          <div className="flex flex-col gap-3">
-            <div className="flex justify-between items-center text-xs text-slate-400 border-b border-slate-800 pb-1.5 font-mono">
-              <span>FLIGHT SYSTEM AUDIT logs</span>
-              <span>Coordinates live</span>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap justify-between items-center gap-3 text-xs text-slate-400 border-b border-slate-800 pb-2.5 font-mono">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-red-400" />
+                <span>ADMINISTRATIVE AUDIT LOGS & USER ACTIVITY HISTORY</span>
+              </div>
+              <div className="flex gap-1.5">
+                {(['all', 'audit', 'activity'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setLogsFilter(mode)}
+                    className={`px-2.5 py-1 rounded text-[10px] font-bold uppercase ${
+                      logsFilter === mode
+                        ? 'bg-red-500/20 text-red-400 border border-red-500/20'
+                        : 'bg-slate-950 text-slate-400 border border-slate-800'
+                    }`}
+                  >
+                    {mode === 'all' ? 'All Logs' : mode === 'audit' ? `Admin Audit (${auditLogs.length})` : `Activity (${logs.length})`}
+                  </button>
+                ))}
+              </div>
             </div>
-            
-            <div className="bg-slate-950 p-4 rounded-xl border border-slate-850 font-mono text-[10px] text-slate-400 max-h-[300px] overflow-y-auto flex flex-col gap-2">
-              {logs.map((log) => (
-                <div key={log.id} className="flex flex-col md:flex-row md:items-start justify-between py-1.5 border-b border-slate-900 last:border-0 hover:bg-slate-900/10">
-                  <div className="flex gap-2">
-                    <span className="text-slate-500">[{new Date(log.timestamp).toLocaleTimeString()}]</span>
-                    <span className="text-red-400 font-bold">{log.action}:</span>
-                    <span className="text-slate-300">{log.details}</span>
+
+            {logsFilter !== 'activity' && (
+              <div className="bg-slate-950 p-4 rounded-xl border border-red-500/20 font-mono text-[10px] text-slate-400 max-h-[260px] overflow-y-auto flex flex-col gap-2">
+                <p className="text-[9px] uppercase text-red-400 font-bold tracking-wider mb-1">
+                  Immutable Administrative Audit Trail
+                </p>
+                {auditLogs.length === 0 ? (
+                  <p className="text-slate-500 py-3">No backend administrative audit events recorded yet.</p>
+                ) : (
+                  auditLogs.map((al) => (
+                    <div key={al.id} className="flex flex-col md:flex-row md:items-start justify-between py-1.5 border-b border-slate-900 last:border-0">
+                      <div className="flex gap-2 flex-wrap">
+                        <span className="text-slate-500">[{new Date(al.timestamp).toLocaleString()}]</span>
+                        <span className={`font-bold ${al.outcome === 'denied' ? 'text-amber-400' : 'text-red-400'}`}>{al.action}:</span>
+                        <span className="text-slate-300">{al.details}</span>
+                      </div>
+                      <span className="text-slate-500 shrink-0 text-[9px] mt-1 md:mt-0">actor: {al.actorEmail}</span>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {logsFilter !== 'audit' && (
+              <div className="bg-slate-950 p-4 rounded-xl border border-slate-850 font-mono text-[10px] text-slate-400 max-h-[260px] overflow-y-auto flex flex-col gap-2">
+                <p className="text-[9px] uppercase text-orange-400 font-bold tracking-wider mb-1">
+                  Crew Telemetry Activity History
+                </p>
+                {logs.map((log) => (
+                  <div key={log.id} className="flex flex-col md:flex-row md:items-start justify-between py-1.5 border-b border-slate-900 last:border-0 hover:bg-slate-900/10">
+                    <div className="flex gap-2">
+                      <span className="text-slate-500">[{new Date(log.timestamp).toLocaleTimeString()}]</span>
+                      <span className="text-red-400 font-bold">{log.action}:</span>
+                      <span className="text-slate-300">{log.details}</span>
+                    </div>
+                    <span className="text-slate-500 shrink-0 text-right text-[9px] mt-1 md:mt-0">{log.userEmail}</span>
                   </div>
-                  <span className="text-slate-500 shrink-0 text-right text-[9px] mt-1 md:mt-0">{log.userEmail}</span>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Tab: Financial Vault */}
+        {/* Tab: Accounts & Funding (Simulated Funding Requests + Auditable Records) */}
         {activeTab === 'financials' && (
           <div className="flex flex-col gap-8">
-            {/* Top row: Pending withdrawals */}
+            {/* Simulated Funding Requests Review Queue */}
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
+                <h3 className="text-xs font-bold text-slate-400 font-mono uppercase tracking-wider flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-orange-400" />
+                  Simulated Funding Requests Review Queue
+                </h3>
+                <span className="text-[10px] font-mono text-amber-400">
+                  Educational/demo credits only — no real money is deposited or transferred
+                </span>
+              </div>
+
+              <div className="bg-slate-950/40 border border-slate-850 rounded-2xl p-4">
+                {fundingRequests.length === 0 ? (
+                  <p className="text-xs text-slate-500 text-center py-8 font-mono">
+                    No simulated funding requests submitted yet.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {fundingRequests.map((req) => (
+                      <div
+                        key={req.id}
+                        className="bg-slate-950/80 border border-slate-850 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-white">{req.displayName}</span>
+                            <span className="text-[11px] font-mono text-slate-400">{req.userEmail}</span>
+                            <span className="px-2 py-0.5 rounded bg-orange-500/15 text-orange-400 border border-orange-500/20 text-[9px] font-mono font-bold uppercase">
+                              SIMULATED / DEMO
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase border ${
+                                req.status === 'approved'
+                                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
+                                  : req.status === 'rejected'
+                                  ? 'bg-red-500/10 text-red-400 border-red-500/20'
+                                  : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                              }`}
+                            >
+                              {req.status}
+                            </span>
+                          </div>
+                          <p className="text-xs font-mono text-emerald-400 font-bold">
+                            Requested Simulated Credit: ${Number(req.amountUsd || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </p>
+                          <p className="text-xs text-slate-300">{req.reason}</p>
+                          <p className="text-[10px] font-mono text-slate-500">
+                            Submitted {new Date(req.createdAt).toLocaleString()}
+                            {req.reviewedAt && req.reviewedBy ? ` • Reviewed by ${req.reviewedBy} on ${new Date(req.reviewedAt).toLocaleString()}` : ''}
+                          </p>
+                          {req.adminMessage && req.status !== 'pending' && (
+                            <p className="text-[11px] text-orange-300 font-mono">Decision Note: {req.adminMessage}</p>
+                          )}
+                        </div>
+
+                        {req.status === 'pending' && (
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                            <input
+                              type="text"
+                              placeholder="Optional decision message..."
+                              value={fundingDecisionNotes[req.id] || ''}
+                              onChange={(e) =>
+                                setFundingDecisionNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                              }
+                              className="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 min-w-[200px]"
+                            />
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                disabled={processingFundingId === req.id}
+                                onClick={() => handleProcessFundingRequest(req.id, 'approved')}
+                                className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white font-mono text-[10px] font-bold rounded-lg transition-colors flex items-center gap-1 disabled:opacity-50"
+                              >
+                                <Check className="w-3 h-3" /> Approve Credit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={processingFundingId === req.id}
+                                onClick={() => handleProcessFundingRequest(req.id, 'rejected')}
+                                className="px-3 py-1.5 bg-red-500 hover:bg-red-600 text-white font-mono text-[10px] font-bold rounded-lg transition-colors flex items-center gap-1 disabled:opacity-50"
+                              >
+                                <X className="w-3 h-3" /> Reject
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Active Withdrawal Requests (Historical / Disabled in Demo) */}
             <div className="flex flex-col gap-3">
               <h3 className="text-xs font-bold text-slate-400 font-mono uppercase tracking-wider border-b border-slate-800 pb-1.5 flex items-center gap-1.5">
                 <Coins className="w-4 h-4 text-orange-400" />
-                Active Withdrawal Requests
+                Withdrawal Request Archive (Real Withdrawals Disabled)
               </h3>
 
               <div className="bg-slate-950/40 border border-slate-850 rounded-2xl p-4">
                 {withdrawals.length === 0 ? (
-                  <p className="text-xs text-slate-500 text-center py-8">No withdrawal requests filed on this gateway.</p>
+                  <p className="text-xs text-slate-500 text-center py-6 font-mono">No withdrawal records logged.</p>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full text-left text-xs border-collapse">
@@ -1101,7 +1828,6 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
                         <tr className="border-b border-slate-800 text-slate-400 font-mono">
                           <th className="py-2 font-bold uppercase">Requester</th>
                           <th className="py-2 font-bold uppercase">Amount Requested</th>
-                          <th className="py-2 font-bold uppercase">PIN Entered</th>
                           <th className="py-2 font-bold uppercase">Date Submitted</th>
                           <th className="py-2 font-bold uppercase">Status</th>
                           <th className="py-2 font-bold uppercase text-right">Actions</th>
@@ -1118,9 +1844,6 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
                             </td>
                             <td className="py-3 text-emerald-400 font-bold font-mono">
                               ${w.amount.toLocaleString()}
-                            </td>
-                            <td className="py-3 text-slate-300 font-mono tracking-widest font-semibold">
-                              {w.pinEntered || 'N/A'}
                             </td>
                             <td className="py-3 text-slate-400 text-[10px] font-mono">
                               {new Date(w.createdAt).toLocaleString()}
@@ -1163,79 +1886,101 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
               </div>
             </div>
 
-            {/* Crew Balances & Upgrades section */}
+            {/* Funding Records Ledger */}
             <div className="flex flex-col gap-3">
               <h3 className="text-xs font-bold text-slate-400 font-mono uppercase tracking-wider border-b border-slate-800 pb-1.5 flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-red-400" />
-                Crew Balance Ledger & Upgrade System
+                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                Auditable Simulated Funding Records ({combinedFundingRecords.length})
               </h3>
+              <div className="bg-slate-950/40 border border-slate-850 rounded-2xl p-4 overflow-x-auto">
+                {combinedFundingRecords.length === 0 ? (
+                  <p className="text-xs text-slate-500 text-center py-6 font-mono">No funding records logged yet.</p>
+                ) : (
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-slate-400 font-mono">
+                        <th className="py-2 font-bold uppercase">User</th>
+                        <th className="py-2 font-bold uppercase">Type / Asset</th>
+                        <th className="py-2 font-bold uppercase">Simulated USD</th>
+                        <th className="py-2 font-bold uppercase">Status</th>
+                        <th className="py-2 font-bold uppercase">Timestamp</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-850/40">
+                      {combinedFundingRecords.slice(0, 25).map((rec) => (
+                        <tr key={rec.id} className="hover:bg-slate-950/20">
+                          <td className="py-2.5 font-mono text-slate-200">{rec.userEmail}</td>
+                          <td className="py-2.5 font-mono text-slate-400 uppercase">{rec.type} ({rec.asset})</td>
+                          <td className="py-2.5 font-mono font-bold text-emerald-400">${Number(rec.amountUsd || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          <td className="py-2.5 font-mono uppercase text-[10px] text-slate-300">{rec.status}</td>
+                          <td className="py-2.5 font-mono text-[10px] text-slate-500">{new Date(rec.createdAt).toLocaleString()}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+
+            {/* Crew Balances & Portfolio Oversight section (NO direct arbitrary balance editing) */}
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
+                <h3 className="text-xs font-bold text-slate-400 font-mono uppercase tracking-wider flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-red-400" />
+                  Crew Simulated Balance &amp; Portfolio Oversight
+                </h3>
+                <span className="text-[10px] font-mono text-amber-400">
+                  Direct balance editing disabled — balances change only via approved simulated funding requests
+                </span>
+              </div>
 
               <div className="bg-slate-950/40 border border-slate-850 rounded-2xl p-4 overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-slate-800 text-slate-400 font-mono">
                       <th className="py-2 font-bold uppercase">Crew Member</th>
-                      <th className="py-2 font-bold uppercase">Balance Value</th>
-                      <th className="py-2 font-bold uppercase">Security PIN</th>
+                      <th className="py-2 font-bold uppercase">Simulated Balance (Read-Only)</th>
+                      <th className="py-2 font-bold uppercase">Portfolio Holdings</th>
                       <th className="py-2 font-bold uppercase">Account Level</th>
-                      <th className="py-2 font-bold uppercase text-right">Adjust Coordinates</th>
+                      <th className="py-2 font-bold uppercase text-right">Tier Management</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-850/40">
-                    {(Object.values(dbUsers) as SpaceXUser[]).map((u) => (
-                      <tr key={u.email} className="hover:bg-slate-950/20">
-                        <td className="py-3">
-                          <div className="flex items-center gap-2">
-                            <img src={u.photoURL} alt="" className="w-6 h-6 rounded-full bg-slate-950 border border-slate-800 shrink-0" />
-                            <div>
-                              <p className="font-bold text-slate-200">{u.displayName}</p>
-                              <p className="text-[10px] text-slate-500 font-mono">{u.email}</p>
+                    {userList.map((u) => {
+                      const rows = portfolioOversightByUser[u.uid] || [];
+                      const holdingSummary = rows
+                        .map((r) => `${r.amount.toFixed(3)} ${r.symbol}`)
+                        .join(', ') || 'No holdings ($0.00)';
+                      return (
+                        <tr key={u.email} className="hover:bg-slate-950/20">
+                          <td className="py-3">
+                            <div className="flex items-center gap-2">
+                              <img src={u.photoURL} alt="" className="w-6 h-6 rounded-full bg-slate-950 border border-slate-800 shrink-0" />
+                              <div>
+                                <p className="font-bold text-slate-200">{u.displayName}</p>
+                                <p className="text-[10px] text-slate-500 font-mono">{u.email}</p>
+                              </div>
                             </div>
-                          </div>
-                        </td>
-                        <td className="py-3 font-mono font-bold text-slate-300">
-                          ${(u.balance || 0).toLocaleString()}
-                        </td>
-                        <td className="py-3 font-mono text-slate-400 font-semibold tracking-wider">
-                          {u.withdrawalPin || 'No PIN configured'}
-                        </td>
-                        <td className="py-3">
-                          <span className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase border ${
-                            u.upgradeStatus === 'upgraded'
-                              ? 'bg-amber-500/15 text-amber-400 border-amber-500/20 shadow-md shadow-amber-500/5 font-semibold'
-                              : u.upgradeStatus === 'pending'
-                              ? 'bg-orange-500/10 text-orange-400 border-orange-500/20 animate-pulse font-semibold'
-                              : 'bg-slate-900 text-slate-500 border-slate-800'
-                          }`}>
-                            {u.upgradeStatus || 'none'}
-                          </span>
-                        </td>
-                        <td className="py-3 text-right">
-                          <div className="flex items-center justify-end gap-3 flex-wrap">
-                            {/* Update Balance form */}
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="number"
-                                placeholder="New Balance"
-                                value={userBalancesInput[u.email] !== undefined ? userBalancesInput[u.email] : ''}
-                                onChange={(e) => {
-                                  setUserBalancesInput({
-                                    ...userBalancesInput,
-                                    [u.email]: e.target.value
-                                  });
-                                }}
-                                className="bg-slate-900 border border-slate-800 rounded px-2 py-1 text-slate-200 text-xs w-28 focus:outline-none focus:border-red-500/30 font-mono"
-                              />
-                              <button
-                                onClick={() => handleUpdateBalance(u.email)}
-                                className="px-2.5 py-1.5 bg-red-500 hover:bg-red-600 text-white font-mono text-[10px] font-bold rounded transition-colors"
-                              >
-                                Set Balance
-                              </button>
-                            </div>
-
-                            {/* Dropdown level */}
-                            <div className="flex items-center gap-1.5 border-l border-slate-800 pl-3">
+                          </td>
+                          <td className="py-3 font-mono font-bold text-slate-300">
+                            ${Number(u.balance || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td className="py-3 font-mono text-[10px] text-slate-400 max-w-[200px] truncate" title={holdingSummary}>
+                            {holdingSummary}
+                          </td>
+                          <td className="py-3">
+                            <span className={`px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase border ${
+                              u.upgradeStatus === 'upgraded'
+                                ? 'bg-amber-500/15 text-amber-400 border-amber-500/20 shadow-md shadow-amber-500/5 font-semibold'
+                                : u.upgradeStatus === 'pending'
+                                ? 'bg-orange-500/10 text-orange-400 border-orange-500/20 animate-pulse font-semibold'
+                                : 'bg-slate-900 text-slate-500 border-slate-800'
+                            }`}>
+                              {u.upgradeStatus || 'none'}
+                            </span>
+                          </td>
+                          <td className="py-3 text-right">
+                            <div className="flex items-center justify-end gap-2">
                               <select
                                 value={u.upgradeStatus || 'none'}
                                 onChange={(e) => handleUpdateUpgradeStatus(u.email, e.target.value as any)}
@@ -1246,10 +1991,10 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
                                 <option value="upgraded">Level: UPGRADED PRO</option>
                               </select>
                             </div>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1334,102 +2079,65 @@ export default function AdminPanel({ currentUser, onShowToast }: AdminPanelProps
             {/* Global Stats Grid */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-slate-950/60 border border-slate-850 p-4 rounded-xl">
-                <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">GLOBAL TRADING TRANSACTIONS</p>
-                <p className="text-xl font-extrabold text-white font-mono mt-1">{cryptoTransactions.length}</p>
-                <span className="text-[9px] text-slate-400 font-medium">Spot ledgers active</span>
+                <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">CENTRALIZED FUNDING RECORDS</p>
+                <p className="text-xl font-extrabold text-white font-mono mt-1">{combinedFundingRecords.length}</p>
+                <span className="text-[9px] text-slate-400 font-medium">Firestore ledger entries</span>
               </div>
               <div className="bg-slate-950/60 border border-slate-850 p-4 rounded-xl">
-                <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">TOTAL VOLUMES ROUTED</p>
+                <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">SIMULATED CREDITS ALLOCATED</p>
                 <p className="text-xl font-extrabold text-orange-400 font-mono mt-1">
-                  ${cryptoTransactions.reduce((acc, t) => acc + t.valueUsd, 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
+                  ${combinedFundingRecords.reduce((acc, t) => acc + Number(t.amountUsd || 0), 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}
                 </p>
-                <span className="text-[9px] text-slate-400 font-medium">Space USD processed</span>
+                <span className="text-[9px] text-slate-400 font-medium">Demo USD credits only</span>
               </div>
               <div className="bg-slate-950/60 border border-slate-850 p-4 rounded-xl">
-                <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">PENDING WITHDRAWALS</p>
+                <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">WITHDRAWAL REQUESTS</p>
                 <p className="text-xl font-extrabold text-amber-400 font-mono mt-1">
-                  {cryptoTransactions.filter(t => t.type === 'withdraw' && t.status === 'pending').length}
+                  {withdrawals.filter(w => w.status === 'pending').length}
                 </p>
-                <span className="text-[9px] text-slate-400 font-medium">Awaiting Director signature</span>
+                <span className="text-[9px] text-slate-400 font-medium">Real payouts disabled in demo</span>
               </div>
               <div className="bg-slate-950/60 border border-slate-850 p-4 rounded-xl">
                 <p className="text-[9px] text-slate-500 font-mono font-bold uppercase">LOCKED FLIGHT CREWS</p>
                 <p className="text-xl font-extrabold text-red-400 font-mono mt-1">{cryptoSettings.frozenAccounts.length}</p>
-                <span className="text-[9px] text-slate-400 font-medium">Trading access suspended</span>
+                <span className="text-[9px] text-slate-400 font-medium">Terminal access frozen</span>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-              
-              {/* LEFT MAIN PANEL: TRANSACTION & WITHDRAWAL VERIFICATIONS (8 cols) */}
+              {/* LEFT MAIN PANEL */}
               <div className="lg:col-span-8 flex flex-col gap-6">
-                
-                {/* Pending Crypto Withdrawals Verification Queue */}
                 <div className="bg-slate-950/40 p-5 rounded-2xl border border-slate-850">
-                  <h3 className="text-xs font-mono font-bold uppercase text-amber-400 tracking-wider mb-4 flex items-center gap-1.5">
+                  <h3 className="text-xs font-mono font-bold uppercase text-amber-400 tracking-wider mb-2 flex items-center gap-1.5">
                     <ShieldAlert className="w-4 h-4 text-amber-500" />
-                    Pending Crypto Withdrawal Queue
+                    Live Crypto Transfers &amp; Payouts Disabled
                   </h3>
-                  
-                  {cryptoTransactions.filter(t => t.type === 'withdraw' && t.status === 'pending').length === 0 ? (
-                    <p className="text-xs text-slate-500 py-6 text-center">No pending crypto withdrawals awaiting verification.</p>
-                  ) : (
-                    <div className="flex flex-col gap-3">
-                      {cryptoTransactions.filter(t => t.type === 'withdraw' && t.status === 'pending').map(tx => (
-                        <div key={tx.id} className="p-4 bg-slate-950/80 border border-slate-900 rounded-xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 text-xs font-mono">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-slate-200">{tx.userEmail}</span>
-                              <span className="text-[9px] bg-amber-500/10 text-amber-400 px-1 rounded uppercase font-bold">Pending Approval</span>
-                            </div>
-                            <p className="text-[10px] text-slate-400 mt-1 leading-snug">
-                              Request: <span className="text-white font-bold">{tx.amount} {tx.symbol}</span> (~${tx.valueUsd.toLocaleString()}) to:
-                              <span className="text-blue-400 block break-all font-bold mt-0.5">{tx.toAddress}</span>
-                            </p>
-                          </div>
-                          <div className="flex gap-2 self-end sm:self-center shrink-0">
-                            <button
-                              onClick={() => handleApproveCryptoWithdrawal(tx.id)}
-                              className="px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 rounded-lg text-[10px] font-mono font-bold flex items-center gap-1"
-                            >
-                              <Check className="w-3.5 h-3.5" />
-                              Approve & Broadcast
-                            </button>
-                            <button
-                              onClick={() => handleRejectCryptoWithdrawal(tx.id)}
-                              className="px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-lg text-[10px] font-mono font-bold flex items-center gap-1"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                              Reject & Refund
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    AETHERIS runs in educational simulation mode. On-chain deposits, live trading, and real-money crypto withdrawals are disabled on both frontend and backend. Manage simulated allocations from the <strong>Accounts &amp; Funding</strong> tab.
+                  </p>
                 </div>
 
                 {/* User Ledgers and Lock Toggles */}
                 <div className="bg-slate-950/40 p-5 rounded-2xl border border-slate-850">
                   <h3 className="text-xs font-mono font-bold uppercase text-slate-400 tracking-wider mb-4">
-                    Active Crew Ledger & Freeze Access Toggles
+                    Active Crew Portfolio Oversight &amp; Freeze Toggles
                   </h3>
-                  
+
                   <div className="overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="border-b border-slate-900 text-[10px] font-mono text-slate-500 uppercase tracking-wider pb-2">
                           <th className="py-2">User Account</th>
-                          <th className="py-2 text-right">Off-chain Holdings</th>
+                          <th className="py-2 text-right">Firestore Holdings</th>
                           <th className="py-2 text-center">Status</th>
                           <th className="py-2 text-right">Authority Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-900/60 font-mono">
-                        {(Object.values(dbUsers) as SpaceXUser[]).map(u => {
-                          const userHoldings = getPortfolioHoldings(u.uid);
-                          const holdingSummary = Object.keys(userHoldings)
-                            .map(sym => `${userHoldings[sym].toFixed(3)} ${sym}`)
+                        {userList.map(u => {
+                          const userRows = portfolioOversightByUser[u.uid] || [];
+                          const holdingSummary = userRows
+                            .map((r) => `${r.amount.toFixed(3)} ${r.symbol}`)
                             .join(', ') || 'No assets held';
                           const isFrozen = cryptoSettings.frozenAccounts.includes(u.uid);
 
