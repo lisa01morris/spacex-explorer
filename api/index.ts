@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { createServerApp } from '../server/app';
+import { createServerApp } from '../server/app.js';
 
 const app = createServerApp();
 

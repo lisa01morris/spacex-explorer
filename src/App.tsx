@@ -1623,7 +1623,7 @@ export default function App() {
                   {/* High contrast overlay content */}
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent z-10"></div>
                   
-                  <div className="relative z-20 text-center pl-2 pr-6 sm:px-6 max-w-2xl flex flex-col items-center select-none w-full">
+                  <div className="relative z-20 text-center px-4 sm:px-6 max-w-2xl flex flex-col items-center select-none w-full">
                     <span className="text-[8px] sm:text-[9px] bg-orange-500/10 text-orange-400 px-3 py-1 rounded-full font-mono border border-orange-500/20 uppercase tracking-widest font-extrabold mb-3 sm:mb-4 animate-pulse">
                       Global Mission Countdown Active
                     </span>

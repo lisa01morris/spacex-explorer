@@ -4,13 +4,13 @@ import {
   initFirebaseAdmin,
   verifyFirebaseIdToken,
   type VerifiedTokenResult,
-} from './firebaseAdmin';
+} from './firebaseAdmin.js';
 import {
   assertPiiEncryptionConfigured,
   decryptSensitivePii,
   encryptSensitivePii,
   isPiiEncryptionConfigured,
-} from './piiCrypto';
+} from './piiCrypto.js';
 
 export interface AuthenticatedRequest extends Request {
   authUser?: VerifiedTokenResult;
